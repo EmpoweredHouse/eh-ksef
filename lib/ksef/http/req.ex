@@ -42,7 +42,7 @@ defmodule KSeF.HTTP.Req do
 
       iex> Req.Test.stub(KSeF, fn conn -> Req.Test.json(conn, %{"ok" => true}) end)
       iex> config = KSeF.Config.new(environment: :test, http_options: [plug: {Req.Test, KSeF}])
-      iex> {:ok, response} = KSeF.HTTP.Req.request(KSeF.HTTP.Request.get("/limits/context"), config)
+      iex> {:ok, response} = KSeF.HTTP.Req.request(KSeF.HTTP.Request.get("/certificates/limits"), config)
       iex> {response.status, response.body}
       {200, %{"ok" => true}}
   """

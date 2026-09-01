@@ -8,7 +8,7 @@ defmodule KSeF.HTTP.RequestTest do
 
   describe "idempotency defaults" do
     test "GET is idempotent" do
-      assert Request.get("/limits/context").idempotent?
+      assert Request.get("/certificates/limits").idempotent?
     end
 
     test "POST, PUT and DELETE are not, because most of them consume state" do

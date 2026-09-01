@@ -15,11 +15,11 @@ defmodule KSeF.TelemetryTest do
       attach_collector([:ksef, :request, :start], [:ksef, :request, :stop])
       stub_json(%{"ok" => true})
 
-      assert {:ok, _response} = KSeF.HTTP.request(Request.get("/limits/context"), config)
+      assert {:ok, _response} = KSeF.HTTP.request(Request.get("/certificates/limits"), config)
 
       assert_received {:event, [:ksef, :request, :start], _measurements, start_metadata}
       assert start_metadata.method == :get
-      assert start_metadata.path == "/limits/context"
+      assert start_metadata.path == "/certificates/limits"
       assert start_metadata.environment == :test
       assert start_metadata.idempotent? == true
 
@@ -81,10 +81,10 @@ defmodule KSeF.TelemetryTest do
 
       log =
         capture_log(fn ->
-          assert {:ok, _response} = KSeF.HTTP.request(Request.get("/limits/context"), config)
+          assert {:ok, _response} = KSeF.HTTP.request(Request.get("/certificates/limits"), config)
         end)
 
-      assert log =~ "KSeF GET /limits/context -> 200"
+      assert log =~ "KSeF GET /certificates/limits -> 200"
     end
 
     test "logs failures at warning regardless of the level", %{config: config} do

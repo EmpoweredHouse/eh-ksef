@@ -1,21 +1,443 @@
-# KSeF
+# ksef
 
-**TODO: Add description**
+[![Hex.pm](https://img.shields.io/hexpm/v/ksef.svg)](https://hex.pm/packages/ksef)
+[![Hexdocs](https://img.shields.io/badge/hex-docs-blue.svg)](https://hexdocs.pm/ksef)
+[![CI](https://github.com/appunite/ksef/actions/workflows/ci.yml/badge.svg)](https://github.com/appunite/ksef/actions/workflows/ci.yml)
+[![License](https://img.shields.io/hexpm/l/ksef.svg)](LICENSE)
+
+An Elixir client for **KSeF** — Poland's *Krajowy System e-Faktur*, the national
+e-invoicing system — speaking version 2 of its API.
+
+It covers the three things an integration actually needs: **authenticating**,
+**managing KSeF certificates**, and **fetching and sending invoices**. Signing,
+encryption, the paging protocol and the export cipher are all handled, so you write
+business logic rather than XAdES.
+
+```elixir
+config = KSeF.new(environment: :test)
+credential = KSeF.Credential.KsefToken.new(nip: "5265877635", token: token)
+
+{:ok, session} = KSeF.Auth.authenticate(config, credential)
+
+config
+|> KSeF.Invoices.stream_metadata(session, subject_type: :subject2, date_from: since)
+|> Stream.each(&store/1)
+|> Stream.run()
+```
 
 ## Installation
 
-If [available in Hex](https://hex.pm/docs/publish), the package can be installed
-by adding `ksef` to your list of dependencies in `mix.exs`:
-
 ```elixir
 def deps do
-  [
-    {:ksef, "~> 0.1.0"}
-  ]
+  [{:ksef, "~> 0.1"}]
 end
 ```
 
-Documentation can be generated with [ExDoc](https://github.com/elixir-lang/ex_doc)
-and published on [HexDocs](https://hexdocs.pm). Once published, the docs can
-be found at <https://hexdocs.pm/ksef>.
+No external binaries are required — no `xmlsec1`, no `openssl` CLI. Signing and
+cryptography use OTP's `:crypto` and `:public_key`.
 
+Requires Elixir 1.15+ and OTP 25+.
+
+## Table of contents
+
+- [Getting started](#getting-started) · [Authenticating](#authenticating)
+- [Fetching invoices](#fetching-invoices) · [Sending invoices](#sending-invoices)
+- [KSeF certificates](#ksef-certificates)
+- [Environments](#environments) · [Configuration](#configuration)
+- [Testing](#testing) · [Observability](#observability)
+- [Swapping implementations](#swapping-implementations)
+- [Headless service](#headless-service)
+- [What is covered](#what-is-covered) · [Security notes](#security-notes)
+
+## Getting started
+
+Everything takes a `KSeF.Config` as its first argument. There is no global state, so
+one VM can serve several environments and several taxpayers side by side.
+
+```elixir
+config = KSeF.new(environment: :test)
+```
+
+| Module | What it does |
+| --- | --- |
+| `KSeF.Auth` | Authentication and session lifecycle |
+| `KSeF.Certificates` | KSeF certificate enrolment, retrieval and revocation |
+| `KSeF.Invoices` | Searching, downloading and exporting invoices |
+| `KSeF.Sessions` | Sending invoices, and retrieving UPO |
+| `KSeF.Invoice.Parser` / `KSeF.Invoice.Builder` | FA(2)/FA(3) XML in and out |
+| `KSeF.Error` | One normalized error type for every failure |
+
+## Authenticating
+
+KSeF offers two ways to prove who you are, and they are not equivalent.
+
+### With a KSeF token
+
+The simpler option, and the usual choice for an unattended integration. Generate a
+token once in the [KSeF portal](https://ksef.mf.gov.pl), store it, and use it:
+
+```elixir
+credential = KSeF.Credential.KsefToken.new(nip: "5265877635", token: System.fetch_env!("KSEF_TOKEN"))
+
+{:ok, session} = KSeF.Auth.authenticate(config, credential)
+```
+
+The token is never sent in the clear — it is sealed with the Ministry of Finance's
+public key, together with the challenge timestamp as a nonce.
+
+> **A token session cannot manage certificates.** Certificate enrolment derives its
+> subject data from the certificate you signed with, so there is nothing to derive it
+> from here. Use a signature for that.
+
+### With a qualified signature
+
+Sign the authentication document with a qualified certificate, a Trusted Profile, or
+a [KSeF certificate](#ksef-certificates):
+
+```elixir
+credential =
+  KSeF.Credential.Certificate.new(
+    nip: "5265877635",
+    key: File.read!("key.pem") |> X509.PrivateKey.from_pem!(),
+    certificate: File.read!("cert.pem") |> X509.Certificate.from_pem!()
+  )
+
+{:ok, session} = KSeF.Auth.authenticate(config, credential)
+```
+
+The XAdES-BES signature is produced in pure Elixir and verified in CI against
+`xmlsec1`, an independent implementation. RSA (PKCS#1 v1.5 and PSS) and ECDSA on
+P-256, P-384 and P-521 are all supported.
+
+On the `:test` environment, self-signed certificates are accepted, so integration
+tests need no qualified certificate.
+
+### Keeping a session alive
+
+`KSeF.Auth.authenticate/3` blocks while KSeF processes the handshake. For a
+long-running integration, `KSeF.Session.Server` keeps a session fresh in the
+background:
+
+```elixir
+{:ok, _pid} =
+  KSeF.Session.Server.ensure_started(key: {:org, 42}, config: config, credential: credential)
+
+{:ok, session} = KSeF.Session.Server.session({:org, 42})
+```
+
+It refreshes ahead of expiry, re-authenticates when KSeF withdraws a permission, and
+revokes on close — KSeF caps concurrent sessions per taxpayer, so abandoning them
+eventually locks you out.
+
+For a web handler that hands the document to a browser signing applet, drive the
+steps yourself: `challenge/1`, then `KSeF.Credential.authenticate/3`, then `status/3`
+and `redeem/3`.
+
+## Fetching invoices
+
+### Searching
+
+```elixir
+{:ok, page} =
+  KSeF.Invoices.query_metadata(config, session,
+    subject_type: :subject2,          # invoices where you are the buyer
+    date_from: ~U[2026-08-01 00:00:00Z],
+    date_to: ~U[2026-08-31 23:59:59Z]
+  )
+
+page.invoices |> Enum.map(& &1.ksef_number)
+```
+
+### Syncing everything
+
+`stream_metadata/4` returns a lazy stream and handles the parts that are easy to get
+wrong:
+
+```elixir
+config
+|> KSeF.Invoices.stream_metadata(session,
+     subject_type: :subject2,
+     date_from: last_cursor,
+     date_type: :permanent_storage
+   )
+|> Stream.each(&store/1)
+|> Stream.run()
+```
+
+> **Use `:permanent_storage` for incremental sync.** It is the only date that moves
+> monotonically forward. An invoice issued last week can reach KSeF today, so a cursor
+> over `:issue` or `:invoicing` steps silently past late arrivals.
+
+The stream advances the page offset while `hasMore` is set, re-anchors the date range
+when KSeF signals `isTruncated` (its 10 000-record cap, which no amount of paging can
+get past), chunks ranges wider than the ~3 months KSeF accepts, and guarantees the
+cursor only ever moves forward.
+
+If a request fails mid-stream it **raises** rather than ending quietly — a silent stop
+would look exactly like "no more invoices", which is the one failure mode a sync must
+not have.
+
+### Downloading
+
+```elixir
+{:ok, xml} = KSeF.Invoices.get(config, session, ksef_number)
+{:ok, invoice} = KSeF.Invoice.Parser.parse(xml)
+
+invoice.number        #=> "FV/2026/09/001"
+invoice.gross_amount  #=> #Decimal<1230.00>
+invoice.lines         #=> [%KSeF.Invoice.Line{...}]
+```
+
+For many invoices at once, export them as an encrypted package instead of fetching
+one at a time:
+
+```elixir
+{:ok, export, encryption} = KSeF.Invoices.export_with_encryption(config, session, filters)
+{:ok, ready} = KSeF.Invoices.await_export(config, session, export)
+{:ok, package} = KSeF.Invoices.download_export(config, ready, encryption)
+
+package.invoices    #=> %{ksef_number => xml}
+package.metadata    #=> [%KSeF.Invoices.Metadata{}]
+package.truncated?  #=> false
+```
+
+Each part's ciphertext hash is checked **before** decryption and its plaintext hash
+after, so a corrupt download is reported as corruption rather than as a decryption
+failure. Keep the `encryption` — KSeF does not store your key.
+
+## Sending invoices
+
+```elixir
+{:ok, sending} = KSeF.Sessions.open_online(config, session)
+{:ok, submitted} = KSeF.Sessions.send_invoice(config, session, sending, invoice_xml)
+:ok = KSeF.Sessions.close(config, session, sending)
+
+{:ok, info} = KSeF.Sessions.await(config, session, sending)
+{:ok, status} = KSeF.Sessions.invoice_status(config, session, sending, submitted.reference_number)
+
+status.ksef_number  #=> "5265877635-20260901-01ABCDEF1234-7A"
+```
+
+> **Acceptance is not validation.** `send_invoice/5` returning `{:ok, _}` means KSeF
+> took the document for processing. Validation is asynchronous and can reject it
+> minutes later; the KSeF number appears only once it passes. Check
+> `KSeF.Sessions.InvoiceStatus.accepted?/1` before telling anyone the invoice was
+> issued.
+
+Close the session explicitly: the **UPO** — the legal proof of issue — is only
+generated on close.
+
+```elixir
+{:ok, xml} = KSeF.Sessions.session_upo(config, session, sending, hd(info.upo_reference_numbers))
+{:ok, upo} = KSeF.UPO.parse(xml)
+```
+
+Store the UPO XML, not just the parsed struct. The signature is what makes it evidence.
+
+Bulk sending uses a batch session — see [`guides/sending-invoices.md`](guides/sending-invoices.md).
+
+### Building invoice XML
+
+You can pass any well-formed FA XML to `send_invoice/5`. For the ordinary domestic VAT
+invoice, there is a builder:
+
+```elixir
+{:ok, xml} =
+  KSeF.Invoice.Builder.build(
+    number: "FV/2026/09/001",
+    issue_date: ~D[2026-09-01],
+    seller: [nip: "5265877635", name: "Acme sp. z o.o."],
+    buyer: [nip: "1234567890", name: "Klient S.A."],
+    lines: [
+      [description: "Usługi programistyczne", unit: "godz.", quantity: "10",
+       unit_price: "100.00", net_amount: "1000.00", vat_rate: "23"]
+    ],
+    due_date: ~D[2026-09-15]
+  )
+```
+
+It derives the VAT summary and gross total from the lines, and **refuses float
+amounts** — rounding an invoice total through a float is how a penny goes missing.
+FA(3) has hundreds of optional elements and this covers the common path; for anything
+else, generate the XML yourself.
+
+## KSeF certificates
+
+A KSeF certificate is issued by KSeF itself. It is not a qualified certificate, but it
+is honoured for authentication — which makes it the practical way to run an unattended
+integration that needs the signature path.
+
+```elixir
+# Requires a session authenticated by signature, not by token.
+{:ok, limits} = KSeF.Certificates.limits(config, session)
+
+{:ok, certificate, private_key} =
+  KSeF.Certificates.request(config, session, name: "Billing integration")
+
+File.write!("ksef.key", X509.PrivateKey.to_pem(private_key))
+{:ok, pem} = KSeF.Certificates.Certificate.to_pem(certificate)
+File.write!("ksef.crt", pem)
+```
+
+> **Keep the private key.** KSeF never sees it and cannot reissue it. Lose it and the
+> certificate is useless.
+
+The distinguished name comes from `GET /certificates/enrollments/data` and cannot be
+overridden — KSeF rejects any deviation, and the API gives you no way to introduce one.
+
+## Environments
+
+| Environment | Host | Schemas | Notes |
+| --- | --- | --- | --- |
+| `:test` | `api-test.ksef.mf.gov.pl` | FA(2), FA(3), PEF | Accepts self-signed certificates |
+| `:demo` | `api-demo.ksef.mf.gov.pl` | FA(3), PEF | Mirrors production configuration |
+| `:prod` | `api.ksef.mf.gov.pl` | FA(3), PEF | Invoices have full legal force |
+
+`:test` accepts self-signed certificates, which means its data is **shared between
+integrators**. Never send real taxpayer data there.
+
+## Configuration
+
+`KSeF.Config.new/1` validates its options and documents them in
+[the API reference](https://hexdocs.pm/ksef/KSeF.Config.html). The ones you are most
+likely to reach for:
+
+```elixir
+KSeF.Config.new(
+  environment: :prod,
+  receive_timeout: 30_000,
+  max_retries: 2,
+  rate_limiter: KSeF.RateLimiter.TokenBucket
+)
+```
+
+Retries only ever apply to idempotent requests. Authentication, token redemption and
+token refresh are never retried, because each consumes single-use state and a retry
+can destroy a session you already hold.
+
+## Testing
+
+Every HTTP call goes through `KSeF.Config`'s `:http_options`, which are passed to `Req`
+untouched — so `Req.Test` intercepts everything with no network and no mocking library:
+
+```elixir
+config = KSeF.Config.new(environment: :test, http_options: [plug: {Req.Test, KSeF}])
+
+Req.Test.stub(KSeF, fn conn ->
+  Req.Test.json(conn, %{"challenge" => "20260901-CR-ABC", "timestampMs" => 1_756_704_000_000})
+end)
+
+{:ok, challenge} = KSeF.Auth.challenge(config)
+```
+
+For crypto without a network, `KSeF.KeyStore.Static.self_signed/2` stands in for the
+Ministry of Finance keys. See [`guides/testing.md`](guides/testing.md).
+
+## Observability
+
+The library **never writes to your logs**. Everything is published through
+`:telemetry`:
+
+```elixir
+:telemetry.attach("ksef", [:ksef, :request, :stop], &MyApp.Metrics.handle/4, nil)
+```
+
+Metadata carries the method, path, environment, status, result and error kind. If you
+do want request logs, `KSeF.Telemetry.attach_default_logger/1` provides them.
+
+## Swapping implementations
+
+Every I/O edge is a behaviour with a working default. That is what makes the library
+testable without a network, and adaptable to an HSM or your own storage.
+
+| Option | Behaviour | Default |
+| --- | --- | --- |
+| `:http` | `KSeF.HTTP` | `KSeF.HTTP.Req` |
+| `:signer` | `KSeF.Signer` | `KSeF.Signer.XmlDSig` |
+| `:crypto` | `KSeF.Crypto` | `KSeF.Crypto.Default` |
+| `:key_store` | `KSeF.KeyStore` | `KSeF.KeyStore.API` |
+| `:token_store` | `KSeF.TokenStore` | `KSeF.TokenStore.ETS` |
+| `:rate_limiter` | `KSeF.RateLimiter` | `KSeF.RateLimiter.None` |
+
+Signing behind an HSM, for instance:
+
+```elixir
+defmodule MyApp.HSMSigner do
+  @behaviour KSeF.Signer
+
+  @impl true
+  def sign(document, opts), do: MyApp.HSM.sign_xades(document, opts)
+end
+
+KSeF.Config.new(environment: :prod, signer: MyApp.HSMSigner)
+```
+
+Sessions are stored in memory by default. To keep them across restarts, implement
+`KSeF.TokenStore` — and encrypt the refresh token at rest, since it grants continued
+access to a taxpayer's invoices.
+
+## Headless service
+
+For a system not written in Elixir, the library ships an optional JSON front end:
+
+```bash
+KSEF_NIP=5265877635 KSEF_TOKEN=... KSEF_SERVER_API_KEY=... mix ksef.server
+```
+
+```bash
+curl -H "Authorization: Bearer $KSEF_SERVER_API_KEY" \
+     -H "Content-Type: application/xml" \
+     --data-binary @invoice.xml \
+     "http://localhost:4000/v1/invoices?wait=true"
+```
+
+It serves **one taxpayer**, keeps the session fresh itself, and returns RFC 7807 errors
+in the same shape KSeF uses. It describes itself at `GET /openapi.json`.
+
+`:plug` and `:bandit` are optional dependencies, so using the library alone pulls
+neither. See [`guides/server.md`](guides/server.md).
+
+## What is covered
+
+Of the 59 endpoints in KSeF API v2, **34** are implemented:
+
+| Area | Status |
+| --- | --- |
+| Authentication and sessions | ✅ complete |
+| KSeF certificates | ✅ complete |
+| Fetching invoices | ✅ complete |
+| Sending invoices, UPO | ✅ complete |
+| Public keys | ✅ complete |
+| Permissions (`/permissions/*`) | ⏳ planned |
+| KSeF token management (`/tokens`) | ⏳ planned |
+| Peppol, rate limits, offline QR codes | ⏳ planned |
+
+`mix ksef.check_endpoints` diffs what is implemented against the bundled
+`priv/openapi/ksef-v2.json`, so this table cannot quietly go stale.
+
+## Security notes
+
+- **Secrets are redacted from `inspect/2`** on every struct that holds one — private
+  keys, KSeF tokens, access and refresh tokens, AES keys — so they stay out of logs,
+  crash dumps and error trackers. This is tested.
+- **Refresh tokens are long-lived credentials.** Encrypt them at rest.
+- **Private keys never leave your machine.** KSeF sees only certificates and CSRs.
+- **The headless service holds a live session** and can issue invoices in the
+  taxpayer's name. Run it on a private network, behind TLS.
+- **Ministry of Finance keys rotate.** `KSeF.KeyStore.API` handles it; call
+  `KSeF.KeyStore.refresh/1` if a `publicKeyId` is ever rejected.
+
+## Contributing
+
+Bug reports and pull requests are welcome. `mix precommit` runs the same checks CI
+does. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Reference
+
+- [KSeF API v2 documentation](https://api.ksef.mf.gov.pl/docs/v2/index.html)
+- [Ministry of Finance integration guides](https://github.com/CIRFMF/ksef-api)
+- [KSeF taxpayer portal](https://ksef.mf.gov.pl)
+
+## License
+
+MIT. See [LICENSE](LICENSE).

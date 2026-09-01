@@ -60,7 +60,7 @@ defmodule KSeF.HTTP do
 
   ## Examples
 
-      request = KSeF.HTTP.Request.get("/limits/context", access_token: token)
+      request = KSeF.HTTP.Request.get("/certificates/limits", access_token: token)
       {:ok, %KSeF.HTTP.Response{status: 200}} = KSeF.HTTP.request(request, config)
   """
   @spec request(Request.t(), KSeF.Config.t()) :: {:ok, Response.t()} | {:error, KSeF.Error.t()}

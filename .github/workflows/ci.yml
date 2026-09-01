@@ -1,0 +1,127 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  MIX_ENV: test
+
+jobs:
+  test:
+    name: Elixir ${{ matrix.elixir }} / OTP ${{ matrix.otp }}
+    runs-on: ubuntu-24.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Oldest supported, and the version the `elixir` requirement claims.
+          - elixir: "1.15.8"
+            otp: "25.3"
+          - elixir: "1.16.3"
+            otp: "26.2"
+          - elixir: "1.17.3"
+            otp: "27.2"
+          # Newest: the one the strict checks run against.
+          - elixir: "1.18.4"
+            otp: "28.0"
+            strict: true
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: erlef/setup-beam@v1
+        with:
+          elixir-version: ${{ matrix.elixir }}
+          otp-version: ${{ matrix.otp }}
+
+      # xmlsec1 independently verifies the XAdES signatures this library produces.
+      # The suite skips those checks when it is absent, so install it deliberately
+      # rather than relying on the runner image.
+      - name: Install xmlsec1
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y xmlsec1
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            deps
+            _build
+          key: ${{ runner.os }}-mix-${{ matrix.elixir }}-${{ matrix.otp }}-${{ hashFiles('mix.lock') }}
+          restore-keys: ${{ runner.os }}-mix-${{ matrix.elixir }}-${{ matrix.otp }}-
+
+      - run: mix deps.get
+
+      - name: Check formatting
+        if: matrix.strict
+        run: mix format --check-formatted
+
+      - name: Check for unused dependencies
+        if: matrix.strict
+        run: mix deps.unlock --check-unused
+
+      - name: Compile without warnings
+        run: mix compile --warnings-as-errors
+
+      - name: Credo
+        if: matrix.strict
+        run: mix credo --strict
+
+      - name: Test
+        run: mix test --cover
+
+      - name: Documentation
+        if: matrix.strict
+        run: MIX_ENV=dev mix docs
+
+      - name: Endpoint coverage
+        if: matrix.strict
+        run: mix ksef.check_endpoints
+
+  dialyzer:
+    name: Dialyzer
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: erlef/setup-beam@v1
+        with:
+          elixir-version: "1.18.4"
+          otp-version: "28.0"
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            deps
+            _build
+            priv/plts
+          key: ${{ runner.os }}-dialyzer-${{ hashFiles('mix.lock') }}
+          restore-keys: ${{ runner.os }}-dialyzer-
+
+      - run: mix deps.get
+      - run: mix dialyzer --format github
+
+  hex:
+    name: Package builds
+    runs-on: ubuntu-24.04
+    env:
+      MIX_ENV: dev
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: erlef/setup-beam@v1
+        with:
+          elixir-version: "1.18.4"
+          otp-version: "28.0"
+
+      - run: mix deps.get
+
+      # Catches a file missing from `package.files`, which would otherwise only
+      # surface when someone tries to use the published package.
+      - run: mix hex.build

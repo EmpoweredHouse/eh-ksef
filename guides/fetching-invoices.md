@@ -1,0 +1,118 @@
+# Fetching invoices
+
+## Choosing an approach
+
+| | `query_metadata/4` | `stream_metadata/4` | `export/4` |
+| --- | --- | --- | --- |
+| Returns | one page | a lazy stream | an encrypted package |
+| Includes XML | no | no | yes |
+| Best for | a UI page | a full sync | bulk retrieval |
+
+Metadata is cheap and enough to decide what you want; fetch the XML only for invoices
+you actually need, or export many at once.
+
+## Incremental sync
+
+Filter on `:permanent_storage`. It is the only date that moves monotonically forward.
+An invoice issued last week can reach KSeF today, so a cursor over `:issue` or
+`:invoicing` will step past late arrivals without ever noticing.
+
+```elixir
+def sync(config, session, cursor) do
+  config
+  |> KSeF.Invoices.stream_metadata(
+       session,
+       [subject_type: :subject2, date_from: cursor, date_type: :permanent_storage],
+       stop_at_hwm: true
+     )
+  |> Enum.reduce(cursor, fn metadata, latest ->
+    store(metadata)
+    max_date(latest, metadata.permanent_storage_date)
+  end)
+end
+```
+
+`stop_at_hwm: true` stops at the high-water mark KSeF reports — the point up to which
+permanent-storage dates are settled. Reading past it risks missing invoices still
+being assigned a date.
+
+### What the stream handles
+
+- **`hasMore`** — advance the page offset.
+- **`isTruncated`** — KSeF's hard cap of 10 000 records per filter set. Paging cannot
+  reach the rest; the date range is re-anchored to the newest record seen and the
+  offset reset.
+- **Wide ranges** — KSeF rejects anything past ~3 months, so longer spans are walked
+  in windows.
+- **Monotonicity** — the cursor never moves backwards, so an out-of-order record
+  cannot send it into a loop.
+
+Duplicates are still possible across a re-anchor, since the range boundary is
+inclusive. Deduplicate on `:ksef_number` if it matters.
+
+### Errors mid-stream
+
+`stream_metadata/4` **raises** on an API failure rather than ending quietly. There is
+no error channel in `Enumerable`, and a silent stop looks exactly like "no more
+invoices" — the one failure mode a sync must not have.
+
+```elixir
+try do
+  Enum.each(stream, &store/1)
+rescue
+  error in KSeF.Error -> {:error, error}
+end
+```
+
+## Exports
+
+```elixir
+{:ok, export, encryption} = KSeF.Invoices.export_with_encryption(config, session, filters)
+{:ok, ready} = KSeF.Invoices.await_export(config, session, export, timeout: 600_000)
+{:ok, package} = KSeF.Invoices.download_export(config, ready, encryption)
+```
+
+**Keep the `encryption`.** KSeF does not store your key, and the package is
+undecryptable without it. `export_with_encryption/4` exists precisely so the generated
+key is not lost.
+
+An export stops at 10 000 invoices or 1 GB compressed. When it does,
+`package.truncated?` is true and the next export should be anchored at
+`KSeF.Invoices.Export.resume_from/2`:
+
+```elixir
+def export_all(config, session, filters, acc \\ []) do
+  {:ok, export, encryption} = KSeF.Invoices.export_with_encryption(config, session, filters)
+  {:ok, ready} = KSeF.Invoices.await_export(config, session, export)
+  {:ok, package} = KSeF.Invoices.download_export(config, ready, encryption)
+
+  acc = [package.invoices | acc]
+
+  case KSeF.Invoices.Export.resume_from(ready, :permanent_storage) do
+    nil -> Enum.reverse(acc)
+    from -> export_all(config, session, KSeF.Invoices.Query.put_range(filters, from, nil), acc)
+  end
+end
+```
+
+At most 10 exports may run concurrently per context.
+
+## Parsing
+
+```elixir
+{:ok, invoice} = KSeF.Invoice.Parser.parse(xml, ksef_number: ksef_number)
+```
+
+Amounts are `Decimal`. A few things about FA worth knowing:
+
+- **There is no single net field.** FA splits net across thirteen optional `P_13_*`
+  buckets by VAT treatment; `:net_amount` is their sum, and `nil` when none are
+  present. `nil` and `0.00` mean different things on an invoice.
+- **VAT is derived** as gross minus net, because FA reports it per rate.
+- **A non-numeric rate is not a zero rate.** `"zw"` (exempt), `"np"` (not subject) and
+  `"oo"` (reverse charge) leave `:vat_rate` `nil`, with the literal in `:vat_rate_code`.
+- **Addresses are two free-text lines**, so street, code and city are recovered
+  heuristically. Foreign addresses usually keep only `:line1` and `:line2`.
+
+The original XML is kept in `:raw_xml`, so anything the struct does not carry is still
+reachable with `SweetXml`.

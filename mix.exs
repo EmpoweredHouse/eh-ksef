@@ -99,7 +99,8 @@ defmodule KSeF.MixProject do
         "Changelog" => "#{@source_url}/blob/main/CHANGELOG.md",
         "KSeF API docs" => "https://api.ksef.mf.gov.pl/docs/v2/index.html"
       },
-      files: ~w(lib priv .formatter.exs mix.exs README.md CHANGELOG.md LICENSE guides)
+      files:
+        ~w(lib priv .formatter.exs mix.exs README.md CHANGELOG.md CONTRIBUTING.md LICENSE guides)
     ]
   end
 
@@ -110,11 +111,14 @@ defmodule KSeF.MixProject do
       extras: [
         "README.md",
         "CHANGELOG.md",
+        "CONTRIBUTING.md",
+        "LICENSE",
         "guides/authentication.md",
         "guides/certificates.md",
         "guides/fetching-invoices.md",
         "guides/sending-invoices.md",
-        "guides/testing.md"
+        "guides/testing.md",
+        "guides/server.md"
       ],
       groups_for_extras: [Guides: ~r"guides/"],
       groups_for_modules: [

@@ -21,8 +21,9 @@ defmodule KSeF.Error do
     * **Local failures** — signing, crypto and validation errors raised before any
       request is made.
 
-  It is also an exception, so `KSeF.Error.raise/1` and `raise KSeF.Error, ...` work
-  for callers who prefer exceptions to tagged tuples.
+  It is also an exception, so `raise error` works for callers who prefer exceptions
+  to tagged tuples — which is how `KSeF.Invoices.stream_metadata/4` reports a failure
+  mid-stream, since `Enumerable` has no error channel.
   """
 
   @typedoc """

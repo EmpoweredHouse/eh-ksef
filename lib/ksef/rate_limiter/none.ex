@@ -16,7 +16,7 @@ defmodule KSeF.RateLimiter.None do
 
   ## Examples
 
-      iex> request = KSeF.HTTP.Request.get("/limits/context")
+      iex> request = KSeF.HTTP.Request.get("/certificates/limits")
       iex> KSeF.RateLimiter.None.acquire(request, KSeF.Config.new(environment: :test))
       :ok
   """

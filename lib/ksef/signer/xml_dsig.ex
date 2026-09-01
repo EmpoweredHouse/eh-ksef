@@ -105,7 +105,7 @@ defmodule KSeF.Signer.XmlDSig do
     * `:key` (required) — an RSA or EC private key, as returned by
       `X509.PrivateKey.from_pem/1` or built by `X509.PrivateKey.new_ec/1`.
     * `:certificate` (required) — the matching certificate. Accepts an
-      `X509.Certificate.t/0`, DER, or PEM.
+      `X509.Certificate` struct, DER, or PEM.
     * `:digest` — `:sha256` (default), `:sha384`, `:sha512` or `:sha`.
     * `:signature_algorithm` — `:rsa_pkcs1` (default for RSA keys), `:rsa_pss`, or
       `:ecdsa` (default and only option for EC keys).

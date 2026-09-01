@@ -13,8 +13,9 @@ defmodule KSeF.Limits do
     * [`limity/limity-api.md`](https://github.com/CIRFMF/ksef-api/blob/main/limity/limity-api.md)
     * [`pobieranie-faktur/`](https://github.com/CIRFMF/ksef-api/tree/main/pobieranie-faktur)
 
-  The live, per-context values are also available at runtime — see
-  `KSeF.Limits.fetch/1`, which calls `GET /limits/context`, and `KSeF.Limits.rate_limits/1`.
+  These are the documented, static limits. KSeF also reports the live, per-context
+  values through `GET /limits/context` and `GET /rate-limits`, which this library
+  does not yet wrap — see the roadmap in the README.
   """
 
   # --- Authentication -------------------------------------------------------
@@ -85,7 +86,7 @@ defmodule KSeF.Limits do
   @doc """
   Maximum size of a single part of a batch upload package, in bytes (50 MB).
 
-  `KSeF.Sessions.open_batch/2` splits the package on this boundary and declares
+  `KSeF.Sessions.open_batch/5` splits the package on this boundary and declares
   each part's size and hash up front.
 
   ## Examples

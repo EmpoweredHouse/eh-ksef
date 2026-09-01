@@ -1,0 +1,135 @@
+# Headless service
+
+An optional JSON front end, so a system not written in Elixir can use KSeF without
+reimplementing XAdES signing, the paging protocol and the export cipher.
+
+The library is the product; this is a deployment convenience.
+
+## One taxpayer per instance
+
+The service is configured with **one** credential and acts in that context, keeping the
+session fresh itself so callers never see authentication.
+
+Multi-tenancy is deliberately out of scope: it needs a credential store, a tenant model
+and an authorization policy, all of which belong to your application rather than to a
+library's sidecar. Run one instance per taxpayer, or use the library directly.
+
+## Running it
+
+```bash
+KSEF_ENVIRONMENT=test \
+KSEF_NIP=5265877635 \
+KSEF_TOKEN=... \
+KSEF_SERVER_API_KEY=$(openssl rand -hex 32) \
+mix ksef.server
+```
+
+For production, configure the application and ship a release:
+
+```elixir
+# config/runtime.exs
+config :ksef, KSeF.Server,
+  enabled: true,
+  port: String.to_integer(System.fetch_env!("PORT")),
+  ip: {0, 0, 0, 0},
+  api_key: System.fetch_env!("KSEF_SERVER_API_KEY"),
+  environment: :prod,
+  nip: System.fetch_env!("KSEF_NIP"),
+  ksef_token: System.fetch_env!("KSEF_TOKEN")
+```
+
+For signature-based authentication — the only way to reach the certificate endpoints —
+give `:key_pem` and `:certificate_pem` instead of `:ksef_token`.
+
+The service binds to `127.0.0.1` by default. It holds a live KSeF session and can issue
+invoices in the taxpayer's name, so put it behind something that terminates TLS and
+authenticates callers rather than exposing it directly.
+
+## Routes
+
+Every route except `/healthz` and `/openapi.json` requires
+`Authorization: Bearer <api_key>`, compared in constant time.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/healthz` | Liveness |
+| `GET` | `/openapi.json` | This service's own contract |
+| `GET` | `/v1/status` | Current session context and expiry |
+| `POST` | `/v1/invoices/query` | Search metadata |
+| `GET` | `/v1/invoices/{ksefNumber}` | Download one invoice as XML |
+| `POST` | `/v1/invoices` | Issue one invoice |
+| `POST` | `/v1/invoices/exports` | Start an export |
+| `GET` | `/v1/invoices/exports/{reference}` | Export status |
+| `GET` | `/v1/certificates` | List certificates |
+| `GET` | `/v1/certificates/limits` | Certificate allowances |
+
+## Issuing an invoice
+
+The most useful route. It opens a session, encrypts and sends the invoice, and closes
+the session — so a REST client does not have to orchestrate any of that.
+
+```bash
+curl -H "Authorization: Bearer $KSEF_SERVER_API_KEY" \
+     -H "Content-Type: application/xml" \
+     --data-binary @invoice.xml \
+     "http://localhost:4000/v1/invoices?wait=true"
+```
+
+```json
+{
+  "sessionReferenceNumber": "20260901-SE-ABC",
+  "invoiceReferenceNumber": "20260901-EI-ABC",
+  "ksefNumber": "5265877635-20260901-01ABCDEF1234-7A",
+  "status": "accepted",
+  "errors": [],
+  "upo": { "referenceNumber": "20260901-UP-ABC", "xml": "<Potwierdzenie>…</Potwierdzenie>" }
+}
+```
+
+Without `?wait=true` it returns immediately with `"status": "pending"` and the
+reference numbers to poll. Waiting can take minutes, so it is opt-in.
+
+**Store the returned UPO XML.** It is the legal proof of issue.
+
+## Searching
+
+Filters use KSeF's own camelCase spelling, so a client already speaking to KSeF needs
+no translation layer:
+
+```bash
+curl -H "Authorization: Bearer $KSEF_SERVER_API_KEY" \
+     -H "Content-Type: application/json" \
+     -d '{"subjectType":"Subject2","dateRange":{"dateType":"PermanentStorage","from":"2026-08-01T00:00:00Z"}}' \
+     http://localhost:4000/v1/invoices/query
+```
+
+Invalid filters are caught locally and returned as `400`, so a typo never costs a
+request against KSeF.
+
+## Errors
+
+RFC 7807 Problem Details, the same format KSeF uses:
+
+```json
+{
+  "title": "forbidden",
+  "status": 403,
+  "detail": "Brak uprawnień do kontekstu",
+  "code": 21177,
+  "traceId": "0HN7A"
+}
+```
+
+## Exports
+
+`POST /v1/invoices/exports` returns the AES key alongside the reference:
+
+```json
+{
+  "referenceNumber": "20260901-EX-ABC",
+  "encryption": { "key": "…base64…", "iv": "…base64…" }
+}
+```
+
+KSeF does not store the key, so returning it is the point of the endpoint — the package
+cannot be decrypted without it. Treat it as a secret.
