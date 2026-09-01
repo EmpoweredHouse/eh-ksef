@@ -44,3 +44,8 @@ All notable changes to this project are documented here. The format follows
   paging, truncation and range chunking, single-invoice download, and encrypted
   asynchronous exports with hash verification and decryption.
 - `KSeF.Invoices.Query` — validated search filters.
+- `KSeF.Sessions` — interactive and batch sending sessions, invoice submission
+  with client-side encryption, per-invoice and per-session status, and UPO
+  retrieval.
+- `KSeF.FormCode` — invoice schema codes, with an environment check that catches
+  FA(2) outside TEST before a request is made.

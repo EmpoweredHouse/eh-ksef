@@ -53,6 +53,40 @@ defmodule KSeF.HTTP.ReqTest do
       assert {:ok, %{status: 202}} = KSeF.HTTP.Req.request(request, config)
     end
 
+    test "keeps the auth and error-format headers on an XML body", %{config: config} do
+      # A body's content-type header must not replace the computed headers:
+      # merging rather than appending silently dropped Authorization on every
+      # XML and binary request.
+      stub_with(fn conn ->
+        assert Conn.get_req_header(conn, "authorization") == ["Bearer jwt"]
+        assert Conn.get_req_header(conn, "x-error-format") == ["problem-details"]
+        assert Conn.get_req_header(conn, "content-type") == ["application/xml"]
+
+        Req.Test.json(conn, %{})
+      end)
+
+      request = Request.post("/x", body: {:xml, "<Doc/>"}, access_token: "jwt")
+
+      assert {:ok, %{status: 200}} = KSeF.HTTP.Req.request(request, config)
+    end
+
+    test "keeps the auth header on a binary body", %{config: config} do
+      stub_with(fn conn ->
+        assert Conn.get_req_header(conn, "authorization") == ["Bearer jwt"]
+        assert Conn.get_req_header(conn, "content-type") == ["application/octet-stream"]
+
+        Req.Test.json(conn, %{})
+      end)
+
+      request =
+        Request.put("/x",
+          body: {:binary, "bytes", "application/octet-stream"},
+          access_token: "jwt"
+        )
+
+      assert {:ok, %{status: 200}} = KSeF.HTTP.Req.request(request, config)
+    end
+
     test "returns non-2xx responses as ok tuples for the caller to interpret", %{config: config} do
       stub_json(%{"title" => "Bad Request"}, status: 400)
 

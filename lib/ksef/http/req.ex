@@ -68,17 +68,23 @@ defmodule KSeF.HTTP.Req do
 
   @spec req_options(Request.t(), KSeF.Config.t()) :: keyword()
   defp req_options(%Request{} = request, %KSeF.Config{} = config) do
+    body_options = body_options(request.body)
+    {body_headers, body_options} = Keyword.pop(body_options, :headers, [])
+
     base = [
       method: request.method,
       url: Request.url(request, config),
-      headers: headers(request, config),
+      # Body content-type headers are *appended*, never merged over the computed
+      # ones: Keyword.merge/2 replaces a duplicate key outright, which would drop
+      # the Authorization and X-Error-Format headers on every XML and binary body.
+      headers: headers(request, config) ++ body_headers,
       receive_timeout: config.receive_timeout,
       decode_body: true
     ]
 
     base
     |> maybe_put(:params, params(request.query))
-    |> Keyword.merge(body_options(request.body))
+    |> Keyword.merge(body_options)
     |> Keyword.merge(retry_options(request, config))
     |> Keyword.merge(config.http_options)
   end
