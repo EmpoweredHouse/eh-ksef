@@ -317,8 +317,8 @@ can destroy a session you already hold.
 
 ## Testing
 
-Every HTTP call goes through `KSeF.Config`'s `:http_options`, which are passed to `Req`
-untouched — so `Req.Test` intercepts everything with no network and no mocking library:
+Everything is stubbable without a network. `KSeF.Config`'s `:http_options` are
+passed straight to the transport, so `Req.Test` intercepts every call:
 
 ```elixir
 config = KSeF.Config.new(environment: :test, http_options: [plug: {Req.Test, KSeF}])
@@ -326,12 +326,20 @@ config = KSeF.Config.new(environment: :test, http_options: [plug: {Req.Test, KSe
 Req.Test.stub(KSeF, fn conn ->
   Req.Test.json(conn, %{"challenge" => "20260901-CR-ABC", "timestampMs" => 1_756_704_000_000})
 end)
-
-{:ok, challenge} = KSeF.Auth.challenge(config)
 ```
 
-For crypto without a network, `KSeF.KeyStore.Static.self_signed/2` stands in for the
-Ministry of Finance keys. See [`guides/testing.md`](guides/testing.md).
+Every other I/O edge — signing, crypto, key retrieval, token storage, rate
+limiting — is a behaviour with a Mox-friendly contract. See
+[the testing guide](guides/testing.md).
+
+```bash
+mix test              # offline: unit, property and doctests
+mix test.integration  # adds end-to-end tests against the real TEST environment
+mix precommit         # compile --warnings-as-errors, format, credo, test
+```
+
+The integration suite needs **no credentials**: TEST accepts self-signed
+certificates, so each run mints its own identity and authenticates over XAdES.
 
 ## Observability
 

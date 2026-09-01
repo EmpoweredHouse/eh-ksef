@@ -106,33 +106,61 @@ xml =
 
 ## Against the real TEST environment
 
-Tag such tests and exclude them by default, so a normal run needs no credentials:
+The repository ships an end-to-end suite in `test/integration/`. It is tagged
+`:integration` and excluded from a normal run, so `mix test` stays offline and
+needs no credentials:
 
-```elixir
-# test/test_helper.exs
-ExUnit.start(exclude: [:integration])
+```bash
+mix test.integration
 ```
 
+**No secrets are required.** TEST accepts self-signed certificates in place of
+qualified ones, so each run mints its own identity with
+`KSeF.Signer.TestCertificate` and authenticates over the XAdES path. Set
+`KSEF_NIP` only if you want to pin a particular context; otherwise a random NIP
+is drawn per run.
+
+What it exercises:
+
+| File | Flow |
+| --- | --- |
+| `auth_integration_test.exs` | Challenge, XAdES authentication with EC and RSA keys and with a company seal, token refresh, session listing and revocation, and the rejection paths |
+| `certificates_integration_test.exs` | Limits, enrolment data, CSR, enrolment, polling, retrieval, query, revocation |
+| `invoices_integration_test.exs` | Build FA(3), encrypt, send, poll to acceptance, UPO, fetch by KSeF number, metadata query, encrypted export and decryption |
+
+This is the only place where the XAdES signature, the AES-256-CBC/RSA-OAEP
+envelope and the FA(3) document are judged by KSeF rather than by our own
+assertions. All four bugs listed under "Fixed" in the changelog for this suite
+were invisible to a fully green offline run.
+
+Writing your own:
+
 ```elixir
-@moduletag :integration
+defmodule MyApp.KSeFIntegrationTest do
+  use KSeF.IntegrationCase
 
-test "authenticates against the TEST environment" do
-  config = KSeF.Config.new(environment: :test)
-  credential = KSeF.Credential.KsefToken.new(nip: System.fetch_env!("KSEF_NIP"),
-                                             token: System.fetch_env!("KSEF_TOKEN"))
+  test "does something real", %{config: config, nip: nip} do
+    {session, ^nip} = authenticate!(config, nip)
 
-  assert {:ok, session} = KSeF.Auth.authenticate(config, credential)
-  on_exit(fn -> KSeF.Auth.revoke_current_session(config, session) end)
+    assert {:ok, _limits} = KSeF.Certificates.limits(config, session)
+  end
 end
 ```
 
-```bash
-mix test --include integration
-```
+`KSeF.IntegrationCase` gives you `authenticate!/3` (which revokes the session on
+exit), `sample_invoice/2` and `await!/3` for polling KSeF's asynchronous
+operations.
 
-Two cautions. TEST accepts self-signed certificates, so **its data is shared between
-integrators** — use random NIPs and no real data. And it is maintained daily between
-16:00 and 18:00 Polish time, when failures may not be yours.
+Three cautions, two of them from the Ministry of Finance:
+
+- TEST accepts self-signed certificates, so **many integrators can authenticate
+  into the same company context**. Its data is shared — use random NIPs and never
+  real taxpayer data.
+- TEST is maintained daily between 16:00 and 18:00 Polish time, when failures may
+  not be yours.
+- Authentication is rate-limited per source address. The case template paces and
+  retries, but a suite that authenticates in every test will still spend its
+  budget on setup; share one session where you can.
 
 ## Asserting on errors
 
