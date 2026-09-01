@@ -14,7 +14,11 @@ defmodule KSeF.MixProject do
       start_permanent: Mix.env() == :prod,
       deps: deps(),
       aliases: aliases(),
-      test_coverage: [summary: [threshold: 85]],
+      test_coverage: [
+        summary: [threshold: 85],
+        # `mix ksef.server` is developer tooling that blocks forever by design.
+        ignore_modules: [Mix.Tasks.Ksef.Server]
+      ],
       dialyzer: dialyzer(),
       name: "KSeF",
       description: description(),
