@@ -64,7 +64,7 @@ defmodule KSeF.Invoice.Builder do
     vat_rate: [
       type: {:or, [:string, {:struct, Decimal}]},
       required: true,
-      doc: "`P_12` — a percentage, or a code such as `\"zw\"`, `\"np\"` or `\"oo\"`."
+      doc: ~S(`P_12` — a percentage, or a code such as `zw`, `np` or `oo`.)
     ]
   ]
 
