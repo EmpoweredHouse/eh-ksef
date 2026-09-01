@@ -36,3 +36,7 @@ All notable changes to this project are documented here. The format follows
   `KSeF.Credential.KsefToken` implementations, `KSeF.Context`, `KSeF.Session`.
 - `KSeF.TokenStore` behaviour with an in-memory ETS default, and the optional
   `KSeF.Session.Server` for background token refresh.
+- `KSeF.Certificates` — the full KSeF certificate lifecycle: limits, enrolment
+  data, CSR generation, enrolment, status polling, retrieval and revocation.
+- `KSeF.Certificates.CSR` and `KSeF.X509.DER` — PKCS#10 requests carrying
+  attribute OIDs OTP's ASN.1 module cannot encode, verified against OpenSSL.

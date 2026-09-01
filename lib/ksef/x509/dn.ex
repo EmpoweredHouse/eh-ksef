@@ -21,6 +21,9 @@ defmodule KSeF.X509.DN do
       "CN=Jan Kowalski,O=Acme sp. z o.o.,C=PL"
   """
 
+  # UTF8String, PrintableString, T61String, IA5String, BMPString.
+  @der_string_tags [0x0C, 0x13, 0x14, 0x16, 0x1E]
+
   # Short names defined by RFC 4514 §3, plus the extras KSeF certificates use.
   # Anything not listed is rendered as a dotted OID, which RFC 4514 permits.
   @short_names %{
@@ -34,8 +37,8 @@ defmodule KSeF.X509.DN do
     {2, 5, 4, 10} => "O",
     {2, 5, 4, 11} => "OU",
     {2, 5, 4, 12} => "T",
-    {2, 5, 4, 42} => "GIVENNAME",
-    {2, 5, 4, 45} => "UNIQUEIDENTIFIER",
+    {2, 5, 4, 42} => "GN",
+    {2, 5, 4, 45} => "x500UniqueIdentifier",
     {2, 5, 4, 97} => "organizationIdentifier",
     {0, 9, 2342, 19_200_300, 100, 1, 1} => "UID",
     {0, 9, 2342, 19_200_300, 100, 1, 25} => "DC",
@@ -109,21 +112,35 @@ defmodule KSeF.X509.DN do
       iex> KSeF.X509.DN.decode_value({:printableString, ~c"PL"})
       "PL"
 
-      iex> KSeF.X509.DN.decode_value(<<0x0C, 3, "PL1">>)
+      iex> KSeF.X509.DN.decode_value({:asn1_OPENTYPE, <<0x0C, 7>> <> "UID-123"})
+      "UID-123"
+
+      iex> KSeF.X509.DN.decode_value(<<0x0C, 3>> <> "PL1")
       "PL1"
+
+  A value that merely starts with a matching byte is left alone, because the
+  declared length does not account for the rest:
+
+      iex> KSeF.X509.DN.decode_value(<<0x0C, 99, 1, 2>>)
+      <<0x0C, 99, 1, 2>>
   """
   @spec decode_value(term()) :: String.t() | nil
+  # OTP wraps the value of an attribute whose OID it does not know in
+  # `{:asn1_OPENTYPE, der}` and leaves the DER undecoded. This is how
+  # `organizationIdentifier` and `uniqueIdentifier` arrive.
+  def decode_value({:asn1_OPENTYPE, der}) do
+    binary = IO.iodata_to_binary(der)
+
+    decode_der_string(binary) || binary
+  end
+
   def decode_value({_type, value}) when is_binary(value), do: value
   def decode_value({_type, value}) when is_list(value), do: List.to_string(value)
-  def decode_value(value) when is_list(value), do: List.to_string(value)
 
-  # An undecoded DER string: tag byte, short- or long-form length, then contents.
-  def decode_value(<<tag, rest::binary>> = value) when is_binary(value) do
-    if tag in [0x0C, 0x13, 0x16, 0x14, 0x1E] do
-      decode_der_string(rest) || value
-    else
-      value
-    end
+  def decode_value(value) when is_list(value) or is_binary(value) do
+    binary = IO.iodata_to_binary(value)
+
+    decode_der_string(binary) || binary
   end
 
   def decode_value(_value), do: nil
@@ -179,20 +196,18 @@ defmodule KSeF.X509.DN do
     end
   end
 
+  # Values for OIDs OTP's ASN.1 module does not know arrive undecoded, as the raw
+  # DER of the string: a tag byte, a length, then the contents. Requiring the
+  # declared length to account for *exactly* the remaining bytes keeps this from
+  # mangling an ordinary value that happens to begin with a matching byte.
   @spec decode_der_string(binary()) :: String.t() | nil
-  defp decode_der_string(<<length, contents::binary>>) when length < 0x80 do
-    case contents do
-      <<value::binary-size(length), _rest::binary>> -> value
-      _shorter -> nil
-    end
-  end
+  defp decode_der_string(<<tag, length, contents::binary>>)
+       when tag in @der_string_tags and length < 0x80 and byte_size(contents) == length,
+       do: contents
 
-  defp decode_der_string(<<0x81, length, contents::binary>>) do
-    case contents do
-      <<value::binary-size(length), _rest::binary>> -> value
-      _shorter -> nil
-    end
-  end
+  defp decode_der_string(<<tag, 0x81, length, contents::binary>>)
+       when tag in @der_string_tags and byte_size(contents) == length,
+       do: contents
 
   defp decode_der_string(_binary), do: nil
 end

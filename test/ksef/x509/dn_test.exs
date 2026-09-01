@@ -41,7 +41,7 @@ defmodule KSeF.X509.DNTest do
         ])
 
       assert DN.to_rfc4514(rdn) ==
-               "CN=Jan Kowalski,SERIALNUMBER=PNOPL-88102341294,SN=Kowalski,GIVENNAME=Jan,C=PL"
+               "CN=Jan Kowalski,SERIALNUMBER=PNOPL-88102341294,SN=Kowalski,GN=Jan,C=PL"
     end
   end
 
@@ -54,7 +54,7 @@ defmodule KSeF.X509.DNTest do
 
     test "spells out the OIDs KSeF certificates carry" do
       assert DN.attribute_name({2, 5, 4, 97}) == "organizationIdentifier"
-      assert DN.attribute_name({2, 5, 4, 45}) == "UNIQUEIDENTIFIER"
+      assert DN.attribute_name({2, 5, 4, 45}) == "x500UniqueIdentifier"
     end
 
     test "falls back to dotted decimal for anything unknown" do
@@ -71,9 +71,18 @@ defmodule KSeF.X509.DNTest do
     end
 
     test "decodes raw DER left undecoded for unknown OIDs" do
-      # OTP's ASN.1 module does not know 2.5.4.97, so its value arrives as DER.
+      # OTP does not know 2.5.4.97, so its value arrives wrapped and undecoded.
+      assert DN.decode_value({:asn1_OPENTYPE, <<0x0C, 16>> <> "VATPL-5265877635"}) ==
+               "VATPL-5265877635"
+
       assert DN.decode_value(<<0x0C, 3>> <> "PL1") == "PL1"
       assert DN.decode_value(<<0x13, 2>> <> "PL") == "PL"
+    end
+
+    test "leaves a value alone when the DER length does not account for it" do
+      # Guards against mangling ordinary text that happens to start with a
+      # matching tag byte.
+      assert DN.decode_value(<<0x0C, 99, 1, 2>>) == <<0x0C, 99, 1, 2>>
     end
 
     test "returns nil for values that are not text" do
