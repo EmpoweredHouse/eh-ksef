@@ -136,16 +136,21 @@ defmodule KSeF.UPO do
     end)
   end
 
+  # As in `KSeF.Invoice.Parser`: SweetXml's `s` modifier concatenates every match,
+  # so each lookup selects a list and takes its head.
+  @spec first([String.t()]) :: String.t()
+  defp first([value | _rest]), do: value
+  defp first(_none), do: ""
+
   @spec text(term(), String.t()) :: String.t()
   defp text(document, element),
-    do: xpath(document, ~x"//*[local-name()='#{element}']/text()"s)
+    do: first(xpath(document, ~x"//*[local-name()='#{element}']/text()"ls))
 
   @spec node_text(term(), String.t()) :: String.t() | nil
   defp node_text(node, element),
-    do: presence(xpath(node, ~x".//*[local-name()='#{element}']/text()"s))
+    do: presence(first(xpath(node, ~x".//*[local-name()='#{element}']/text()"ls)))
 
-  @spec presence(String.t() | nil) :: String.t() | nil
-  defp presence(nil), do: nil
+  @spec presence(String.t()) :: String.t() | nil
   defp presence(""), do: nil
   defp presence(value), do: value
 end

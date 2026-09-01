@@ -192,10 +192,35 @@ defmodule KSeF.Invoices.Query do
       iex> error.key
       :subject_type
   """
-  @spec new_safe(keyword()) :: {:ok, t()} | {:error, NimbleOptions.ValidationError.t()}
+  @spec new_safe(keyword()) :: {:ok, t()} | {:error, Exception.t()}
   def new_safe(opts) when is_list(opts) do
-    with {:ok, validated} <- NimbleOptions.validate(opts, @schema) do
+    with {:ok, validated} <- NimbleOptions.validate(opts, @schema),
+         :ok <- check_range(validated) do
       {:ok, %__MODULE__{options: validated}}
+    end
+  end
+
+  # A range that runs backwards matches nothing, so catching it here saves a
+  # request and a Polish error message from KSeF.
+  @spec check_range(keyword()) :: :ok | {:error, KSeF.Error.t()}
+  defp check_range(options) do
+    from = Keyword.fetch!(options, :date_from)
+
+    case Keyword.get(options, :date_to) do
+      nil ->
+        :ok
+
+      to ->
+        if DateTime.compare(to, from) == :lt do
+          {:error,
+           KSeF.Error.new(
+             :validation,
+             "date_to (#{DateTime.to_iso8601(to)}) is before date_from " <>
+               "(#{DateTime.to_iso8601(from)})"
+           )}
+        else
+          :ok
+        end
     end
   end
 

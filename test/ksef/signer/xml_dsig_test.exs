@@ -113,6 +113,34 @@ defmodule KSeF.Signer.XmlDSigTest do
       end
     end
 
+    test "is not confused by a comment containing a tag-like string",
+         %{ec_key: key, ec_certificate: certificate} do
+      # Scanning the bytes for the first tag picked up `<Fake>` from inside the
+      # comment and then failed looking for its closing tag. The root name comes
+      # from the parsed document instead.
+      document =
+        ~s(<?xml version="1.0"?><!-- <Fake> placeholder --><Root xmlns="urn:x"><A>1</A></Root>)
+
+      assert {:ok, signed} = XmlDSig.sign(document, key: key, certificate: certificate)
+      assert String.ends_with?(signed, "</ds:Signature></Root>")
+      assert :ok = XmlDSig.verify(signed, certificate)
+    end
+
+    test "signs a document carrying a DOCTYPE", %{ec_key: key, ec_certificate: certificate} do
+      document = ~s(<?xml version="1.0"?><!DOCTYPE Root><Root xmlns="urn:x"><A>1</A></Root>)
+
+      assert {:ok, signed} = XmlDSig.sign(document, key: key, certificate: certificate)
+      assert :ok = XmlDSig.verify(signed, certificate)
+    end
+
+    test "signs a namespace-prefixed root", %{ec_key: key, ec_certificate: certificate} do
+      document = ~s(<x:Root xmlns:x="urn:x"><x:A>1</x:A></x:Root>)
+
+      assert {:ok, signed} = XmlDSig.sign(document, key: key, certificate: certificate)
+      assert String.ends_with?(signed, "</x:Root>")
+      assert :ok = XmlDSig.verify(signed, certificate)
+    end
+
     test "signs a self-closing root element", %{ec_key: key, ec_certificate: certificate} do
       document = ~s(<AuthTokenRequest xmlns="http://ksef.mf.gov.pl/auth/token/2.0"/>)
 

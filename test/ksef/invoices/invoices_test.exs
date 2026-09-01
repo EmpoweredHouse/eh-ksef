@@ -79,6 +79,20 @@ defmodule KSeF.InvoicesTest do
                )
     end
 
+    test "rejects a backwards date range before making a request", ctx do
+      # It cannot match anything, so catching it here saves a request and a
+      # Polish error message.
+      assert {:error, %KSeF.Error{kind: :validation, message: message}} =
+               KSeF.Invoices.Query.new_safe(
+                 subject_type: :subject1,
+                 date_from: ~U[2026-09-01 00:00:00Z],
+                 date_to: ~U[2026-08-01 00:00:00Z]
+               )
+
+      assert message =~ "is before date_from"
+      _ = ctx
+    end
+
     test "rejects a page size above the cap before making a request", ctx do
       # KSeF caps pageSize at 100; sending more is rejected remotely, which costs
       # a request and returns a Polish error message.

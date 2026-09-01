@@ -74,10 +74,22 @@ All notable changes to this project are documented here. The format follows
 - `KSeF.Invoice.Builder` merges VAT summary entries that share an FA field. 22%
   and 23% both report through `P_13_1`/`P_14_1`, and emitting one element per
   rate produced two `<P_13_1>` elements — not valid FA(3).
+- `KSeF.Invoice.Parser` and `KSeF.UPO` take the first match for each field
+  instead of concatenating every one. SweetXml's `s` modifier joins all matching
+  text nodes, so a document repeating an element name — a correction block
+  carrying its own `P_2` — produced values like `"FV/REALFV/OLD"`.
 - `KSeF.Invoice.Parser` no longer mistakes ordinary Polish prose for a purchase
   order. `"po"` was matched as a substring, so a `DodatkowyOpis` key of
   `"Sposób płatności"` and footer text like `"Zapłata po terminie"` both yielded
   spurious references.
+- `KSeF.Signer.XmlDSig` locates the root element via the parser rather than by
+  scanning for the first tag-like string, which a comment such as
+  `<!-- <Fake> -->` could satisfy.
+- `KSeF.Invoices.Query` rejects a date range that runs backwards.
+- `KSeF.Sessions.split_package/3` returns no parts for an empty archive instead
+  of one zero-byte part.
+- `KSeF.Auth.status/3` returns a validation error when the operation token is
+  missing, rather than raising `KeyError`.
 
 ### Coverage
 

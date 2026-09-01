@@ -391,6 +391,12 @@ defmodule KSeF.SessionsTest do
       assert :ok = Sessions.close_batch(ctx.config, ctx.session, "20260901-SB-ABC")
     end
 
+    test "an empty archive declares no parts" do
+      config = KSeF.Config.new(environment: :test)
+
+      assert Sessions.split_package(config, "") == []
+    end
+
     test "split_package hashes every part" do
       config = KSeF.Config.new(environment: :test)
       parts = Sessions.split_package(config, :binary.copy("x", 100), part_size: 40)

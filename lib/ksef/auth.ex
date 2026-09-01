@@ -146,8 +146,16 @@ defmodule KSeF.Auth do
   end
 
   def status(%KSeF.Config{} = config, reference_number, opts) when is_binary(reference_number) do
-    request =
-      Request.get("/auth/#{reference_number}", access_token: Keyword.fetch!(opts, :token))
+    case Keyword.get(opts, :token) do
+      token when is_binary(token) -> fetch_status(config, reference_number, token)
+      _missing -> {:error, KSeF.Error.new(:validation, "status/3 needs the operation's :token")}
+    end
+  end
+
+  @spec fetch_status(KSeF.Config.t(), KSeF.Types.reference_number(), String.t()) ::
+          {:ok, :pending | :completed} | {:error, KSeF.Error.t()}
+  defp fetch_status(config, reference_number, token) do
+    request = Request.get("/auth/#{reference_number}", access_token: token)
 
     with {:ok, %Response{} = response} <- KSeF.HTTP.request(request, config),
          {:ok, body} <- ensure_success(response) do

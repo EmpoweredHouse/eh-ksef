@@ -333,60 +333,63 @@ defmodule KSeF.Signer.XmlDSig do
     |> insert_before_root_close(signature_xml)
   end
 
+  # The root element's name comes from the parsed document, not from scanning the
+  # bytes for the first tag-like string. A comment or DOCTYPE before the root can
+  # contain something that looks like a tag — `<!-- <Fake> -->` — and a byte scan
+  # picks that up and then fails looking for its closing tag.
   @spec insert_before_root_close(binary(), binary()) :: {:ok, binary()} | {:error, KSeF.Error.t()}
   defp insert_before_root_close(document, signature_xml) do
-    case Regex.run(~r/<\s*([A-Za-z_][\w.:-]*)([^>]*?)(\/)?>/, document, return: :index) do
-      [{start, length}, {name_start, name_length} | _rest] ->
-        root = binary_part(document, name_start, name_length)
-        opening = binary_part(document, start, length)
+    with {:ok, root} <- root_name(document) do
+      case :binary.matches(document, "</#{root}>") do
+        [] -> expand_self_closing(document, signature_xml, root)
+        matches -> splice_before(document, signature_xml, matches)
+      end
+    end
+  end
 
-        if String.ends_with?(opening, "/>") do
-          expand_self_closing(document, signature_xml, root, start, length)
-        else
-          splice_before_closing_tag(document, signature_xml, root)
-        end
-
-      _no_match ->
-        {:error, KSeF.Error.new(:signing, "the document has no XML root element")}
+  @spec root_name(binary()) :: {:ok, binary()} | {:error, KSeF.Error.t()}
+  defp root_name(document) do
+    with {:ok, parsed} <- parse(document) do
+      case elem(parsed, 1) do
+        name when is_atom(name) -> {:ok, Atom.to_string(name)}
+        _other -> {:error, KSeF.Error.new(:signing, "the document has no XML root element")}
+      end
     end
   end
 
   # `<Root/>` cannot hold a signature, so rewrite it as `<Root>…</Root>`.
-  @spec expand_self_closing(
-          binary(),
-          binary(),
-          binary(),
-          non_neg_integer(),
-          non_neg_integer()
-        ) :: {:ok, binary()}
-  defp expand_self_closing(document, signature_xml, root, start, length) do
-    opening = document |> binary_part(start, length) |> String.replace_suffix("/>", ">")
-    tail_offset = start + length
+  @spec expand_self_closing(binary(), binary(), binary()) ::
+          {:ok, binary()} | {:error, KSeF.Error.t()}
+  defp expand_self_closing(document, signature_xml, root) do
+    pattern = ~r/<\s*#{Regex.escape(root)}(?:\s[^>]*?)?\/>/
 
-    {:ok,
-     binary_part(document, 0, start) <>
-       opening <>
-       signature_xml <>
-       "</#{root}>" <>
-       binary_part(document, tail_offset, byte_size(document) - tail_offset)}
+    case Regex.run(pattern, document, return: :index) do
+      [{start, length} | _rest] ->
+        opening = document |> binary_part(start, length) |> String.replace_suffix("/>", ">")
+        tail = start + length
+
+        {:ok,
+         binary_part(document, 0, start) <>
+           opening <>
+           signature_xml <>
+           "</#{root}>" <>
+           binary_part(document, tail, byte_size(document) - tail)}
+
+      nil ->
+        {:error, KSeF.Error.new(:signing, "could not locate the <#{root}> element")}
+    end
   end
 
   # The *last* occurrence, so a nested element of the same name cannot capture it.
-  @spec splice_before_closing_tag(binary(), binary(), binary()) ::
-          {:ok, binary()} | {:error, KSeF.Error.t()}
-  defp splice_before_closing_tag(document, signature_xml, root) do
-    case :binary.matches(document, "</#{root}>") do
-      [] ->
-        {:error, KSeF.Error.new(:signing, "could not find the closing tag for <#{root}>")}
+  @spec splice_before(binary(), binary(), [{non_neg_integer(), non_neg_integer()}]) ::
+          {:ok, binary()}
+  defp splice_before(document, signature_xml, matches) do
+    {offset, _length} = List.last(matches)
 
-      matches ->
-        {offset, _length} = List.last(matches)
-
-        {:ok,
-         binary_part(document, 0, offset) <>
-           signature_xml <>
-           binary_part(document, offset, byte_size(document) - offset)}
-    end
+    {:ok,
+     binary_part(document, 0, offset) <>
+       signature_xml <>
+       binary_part(document, offset, byte_size(document) - offset)}
   end
 
   # --- Canonicalization and digests ----------------------------------------

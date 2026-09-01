@@ -710,6 +710,9 @@ defmodule KSeF.Sessions do
   end
 
   @spec chunk(binary(), pos_integer()) :: [binary()]
+  # Nothing to upload means no parts to declare; a zero-byte part would be
+  # rejected by KSeF.
+  defp chunk("", _size), do: []
   defp chunk(binary, size) when byte_size(binary) <= size, do: [binary]
 
   defp chunk(binary, size) do

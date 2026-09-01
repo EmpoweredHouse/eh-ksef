@@ -372,36 +372,55 @@ defmodule KSeF.Invoice.Parser do
 
   # --- XPath helpers --------------------------------------------------------
 
+  # SweetXml's `s` modifier *concatenates* every matching text node rather than
+  # taking the first, so a document that repeats an element name — a correction
+  # block carrying its own `P_2`, say — produced values like "FV/REALFV/OLD".
+  # Selecting a list and taking its head is the only form xmerl supports here;
+  # it rejects the `(//X)[1]` predicate outright.
+  # Every lookup selects a *list* and takes its head. SweetXml's `s` modifier
+  # concatenates every matching text node instead of taking the first, so a
+  # document repeating an element name — a correction block carrying its own
+  # `P_2`, say — yielded values like "FV/REALFV/OLD". Taking the head is the only
+  # form xmerl supports: it rejects the `(//X)[1]` predicate outright.
+  @spec first([String.t()]) :: String.t()
+  defp first([value | _rest]), do: value
+  defp first(_none), do: ""
+
   @spec text(term(), String.t()) :: String.t()
   defp text(document, element),
-    do: xpath(document, ~x"//*[local-name()='#{element}']/text()"s)
+    do: first(xpath(document, ~x"//*[local-name()='#{element}']/text()"ls))
 
   @spec text_in(term(), String.t(), String.t()) :: String.t()
   defp text_in(document, parent, element),
     do:
-      xpath(
-        document,
-        ~x"//*[local-name()='#{parent}']//*[local-name()='#{element}']/text()"s
+      first(
+        xpath(
+          document,
+          ~x"//*[local-name()='#{parent}']//*[local-name()='#{element}']/text()"ls
+        )
       )
 
   @spec address_field(term(), String.t(), String.t()) :: String.t()
   defp address_field(document, parent, element),
     do:
-      xpath(
-        document,
-        ~x"//*[local-name()='#{parent}']//*[local-name()='Adres']//*[local-name()='#{element}']/text()"s
+      first(
+        xpath(
+          document,
+          ~x"//*[local-name()='#{parent}']//*[local-name()='Adres']//*[local-name()='#{element}']/text()"ls
+        )
       )
 
   @spec node_text(term() | nil, String.t()) :: String.t() | nil
   defp node_text(nil, _element), do: nil
 
   defp node_text(node, element),
-    do: presence(xpath(node, ~x"./*[local-name()='#{element}']/text()"s))
+    do: presence(first(xpath(node, ~x"./*[local-name()='#{element}']/text()"ls)))
 
   @spec schema_from_document(term()) :: KSeF.Types.form_code() | nil
   defp schema_from_document(document) do
     document
-    |> xpath(~x"//*[local-name()='KodFormularza']/@kodSystemowy"s)
+    |> xpath(~x"//*[local-name()='KodFormularza']/@kodSystemowy"ls)
+    |> first()
     |> case do
       "FA (2)" -> :fa2
       "FA (3)" -> :fa3

@@ -166,6 +166,31 @@ defmodule KSeF.Invoice.ParserTest do
     end
   end
 
+  describe "repeated element names" do
+    test "takes the first match rather than concatenating every one" do
+      # SweetXml's `s` modifier concatenates all matching text nodes, so a
+      # correction block carrying its own P_2 produced "FV/REALFV/OLD".
+      xml =
+        ~s(<Faktura><Fa><P_2>FV/REAL</P_2><DaneFaKorygowanej><P_2>FV/OLD</P_2></DaneFaKorygowanej></Fa></Faktura>)
+
+      assert Parser.parse!(xml).number == "FV/REAL"
+    end
+
+    test "amounts are not concatenated into nonsense" do
+      xml =
+        ~s(<Faktura><Fa><P_15>1230.00</P_15><Zalacznik><P_15>99.00</P_15></Zalacznik></Fa></Faktura>)
+
+      assert Decimal.equal?(Parser.parse!(xml).gross_amount, Decimal.new("1230.00"))
+    end
+
+    test "a party's identifier is not merged with a nested one" do
+      xml =
+        ~s(<Faktura><Podmiot1><DaneIdentyfikacyjne><NIP>5265877635</NIP></DaneIdentyfikacyjne><PodmiotUpowazniony><NIP>1111111111</NIP></PodmiotUpowazniony></Podmiot1><Fa><P_2>FV/1</P_2></Fa></Faktura>)
+
+      assert Parser.parse!(xml).seller.nip == "5265877635"
+    end
+  end
+
   describe "purchase order extraction is a heuristic, and must not over-reach" do
     test "ignores a DodatkowyOpis key that merely contains 'po' as a substring" do
       # "sposób" contains "po"; substring matching read payment terms as an order.

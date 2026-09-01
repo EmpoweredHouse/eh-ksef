@@ -92,6 +92,13 @@ defmodule KSeF.AuthTest do
       assert {:ok, :completed} = Auth.status(config, "20260901-AU-ABC123", token: "auth-token")
     end
 
+    test "reports a missing token instead of raising KeyError", %{config: config} do
+      assert {:error, %KSeF.Error{kind: :validation, message: message}} =
+               Auth.status(config, "20260901-AU-ABC123")
+
+      assert message =~ ":token"
+    end
+
     test "reports a body with no status code", %{config: config} do
       stub_json(%{"startDate" => "2026-09-01T10:00:00+00:00"})
 
