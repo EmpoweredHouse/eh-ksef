@@ -1,8 +1,10 @@
 defmodule KSeFTest do
-  use ExUnit.Case
-  doctest KSeF
+  use ExUnit.Case, async: true
 
-  test "greets the world" do
-    assert KSeF.hello() == :world
-  end
+  doctest KSeF
+  doctest KSeF.Config
+  doctest KSeF.Config.Schema
+  doctest KSeF.Limits
+  doctest KSeF.Types
+  doctest KSeF.Telemetry
 end

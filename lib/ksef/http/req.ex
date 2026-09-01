@@ -109,31 +109,45 @@ defmodule KSeF.HTTP.Req do
   defp body_options({:binary, payload, content_type}),
     do: [body: payload, headers: [{"content-type", content_type}]]
 
-  # Retries are only ever applied to idempotent requests. `retry: :transient` covers
-  # connection errors and 5xx; the custom function adds 429 with `retry-after` backoff.
+  # Retries are only ever applied to idempotent requests. The decision and the
+  # backoff are both made in one function because Req forbids combining a
+  # `{:delay, ms}` return with a separate `:retry_delay`.
   @spec retry_options(Request.t(), KSeF.Config.t()) :: keyword()
   defp retry_options(%Request{idempotent?: false}, _config), do: [retry: false]
 
   defp retry_options(%Request{}, %KSeF.Config{} = config) do
     [
-      retry: &retry?/2,
+      retry: &retry(&1, &2, config),
       max_retries: config.max_retries,
-      retry_delay: fn attempt -> config.retry_delay * 2 ** attempt end
+      # The library reports through telemetry, not the host's logs. See KSeF.Telemetry.
+      retry_log_level: false
     ]
   end
 
-  @spec retry?(Req.Request.t(), Req.Response.t() | Exception.t()) ::
-          boolean() | {:delay, non_neg_integer()}
-  defp retry?(_request, %Req.Response{status: 429} = response) do
-    case retry_after_ms(response) do
-      nil -> true
-      delay -> {:delay, delay}
-    end
+  @spec retry(Req.Request.t(), Req.Response.t() | Exception.t(), KSeF.Config.t()) ::
+          false | {:delay, non_neg_integer()}
+  defp retry(request, %Req.Response{status: 429} = response, config) do
+    # Prefer the server's own advice over our backoff curve.
+    {:delay, retry_after_ms(response) || backoff(request, config)}
   end
 
-  defp retry?(_request, %Req.Response{status: status}), do: status >= 500
-  defp retry?(_request, %Req.TransportError{}), do: true
-  defp retry?(_request, %{__exception__: true}), do: false
+  defp retry(request, %Req.Response{status: status}, config) when status >= 500,
+    do: {:delay, backoff(request, config)}
+
+  defp retry(_request, %Req.Response{}, _config), do: false
+
+  defp retry(request, %Req.TransportError{}, config), do: {:delay, backoff(request, config)}
+  defp retry(_request, %{__exception__: true}, _config), do: false
+
+  # Exponential backoff with full jitter, so concurrent clients do not resynchronize.
+  @spec backoff(Req.Request.t(), KSeF.Config.t()) :: non_neg_integer()
+  defp backoff(request, %KSeF.Config{retry_delay: base}) do
+    attempt = Req.Request.get_private(request, :req_retry_count, 0)
+
+    (base * 2 ** attempt)
+    |> trunc()
+    |> :rand.uniform()
+  end
 
   @spec retry_after_ms(Req.Response.t()) :: non_neg_integer() | nil
   defp retry_after_ms(response) do
