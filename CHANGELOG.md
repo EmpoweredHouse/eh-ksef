@@ -64,6 +64,21 @@ All notable changes to this project are documented here. The format follows
 - Guides for authentication, certificates, fetching, sending, testing and the
   headless service.
 
+### Fixed
+
+- `KSeF.Invoices.stream_metadata/4` no longer repeats the same request when KSeF
+  returns an empty page with `hasMore: true`; the offset never advanced, so the
+  identical query ran until the internal 10 000-page guard.
+- `KSeF.Invoices.query_metadata/4` validates `page_size` against KSeF's cap of
+  100 instead of sending an over-large value to be rejected remotely.
+- `KSeF.Invoice.Builder` merges VAT summary entries that share an FA field. 22%
+  and 23% both report through `P_13_1`/`P_14_1`, and emitting one element per
+  rate produced two `<P_13_1>` elements — not valid FA(3).
+- `KSeF.Invoice.Parser` no longer mistakes ordinary Polish prose for a purchase
+  order. `"po"` was matched as a substring, so a `DodatkowyOpis` key of
+  `"Sposób płatności"` and footer text like `"Zapłata po terminie"` both yielded
+  spurious references.
+
 ### Coverage
 
 34 of the 59 endpoints in KSeF API v2. Authentication, certificates, fetching and

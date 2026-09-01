@@ -291,28 +291,48 @@ defmodule KSeF.Invoice.Builder do
     "oo" => {"P_13_10", nil}
   }
 
+  # Entries are grouped by the FA field pair they land in, not by rate, because
+  # several rates share a field — 22% and 23% both report through P_13_1/P_14_1.
+  # Emitting one element per rate produced two `<P_13_1>` elements, which is not
+  # valid FA(3) and KSeF rejects it.
   @spec vat_summary([keyword()]) :: [iodata()]
   defp vat_summary(summary) do
-    Enum.map(summary, fn entry ->
-      rate = entry |> Keyword.fetch!(:rate) |> to_string()
-
-      case Map.get(@rate_fields, rate) do
-        {net_field, vat_field} ->
-          [
-            element(net_field, amount(Keyword.fetch!(entry, :net))),
-            optional_element(vat_field, optional_amount(Keyword.get(entry, :vat)))
-          ]
-
-        nil ->
-          # An unmapped rate still has to appear somewhere, and the standard-rate
-          # field is the least wrong choice; callers with unusual rates should pass
-          # an explicit :vat_summary.
-          [
-            element("P_13_1", amount(Keyword.fetch!(entry, :net))),
-            optional_element("P_14_1", optional_amount(Keyword.get(entry, :vat)))
-          ]
-      end
+    summary
+    |> Enum.group_by(&fields_for(&1[:rate]))
+    |> Enum.sort_by(fn {{net_field, _vat_field}, _entries} -> net_field end)
+    |> Enum.map(fn {{net_field, vat_field}, entries} ->
+      [
+        element(net_field, amount(sum_entries(entries, :net))),
+        optional_element(vat_field, optional_amount(sum_optional_entries(entries, :vat)))
+      ]
     end)
+  end
+
+  # An unmapped rate still has to be reported somewhere, and the standard-rate
+  # field is the least wrong choice; callers with unusual rates should pass an
+  # explicit `:vat_summary`.
+  @spec fields_for(term()) :: {String.t(), String.t() | nil}
+  defp fields_for(rate),
+    do: Map.get(@rate_fields, to_string(rate), {"P_13_1", "P_14_1"})
+
+  @spec sum_entries([keyword()], atom()) :: Decimal.t()
+  defp sum_entries(entries, key) do
+    Enum.reduce(entries, Decimal.new(0), fn entry, total ->
+      Decimal.add(total, to_decimal(Keyword.fetch!(entry, key)))
+    end)
+  end
+
+  # Returns nil when no entry carries a value, so a rate outside the VAT system
+  # reports no VAT rather than a spurious zero.
+  @spec sum_optional_entries([keyword()], atom()) :: Decimal.t() | nil
+  defp sum_optional_entries(entries, key) do
+    entries
+    |> Enum.map(&optional_decimal(Keyword.get(&1, key)))
+    |> Enum.reject(&is_nil/1)
+    |> case do
+      [] -> nil
+      values -> Enum.reduce(values, Decimal.new(0), &Decimal.add/2)
+    end
   end
 
   @spec line({keyword(), pos_integer()}) :: [iodata()]

@@ -71,10 +71,34 @@ defmodule KSeF.Invoices do
           {:ok, Page.t()} | {:error, KSeF.Error.t()}
   def query_metadata(%KSeF.Config{} = config, %Session{} = session, filters, opts \\ []) do
     filters = Query.new(filters)
+    page_size = Keyword.get(opts, :page_size, @default_page_size)
 
+    with :ok <- check_page_size(page_size) do
+      do_query_metadata(config, session, filters, opts, page_size)
+    end
+  end
+
+  @spec check_page_size(integer()) :: :ok | {:error, KSeF.Error.t()}
+  defp check_page_size(page_size) do
+    max = KSeF.Limits.metadata_page_max_size()
+
+    if page_size in 1..max do
+      :ok
+    else
+      {:error,
+       KSeF.Error.new(
+         :validation,
+         "page_size must be between 1 and #{max}, got #{page_size}"
+       )}
+    end
+  end
+
+  @spec do_query_metadata(KSeF.Config.t(), Session.t(), Query.t(), keyword(), pos_integer()) ::
+          {:ok, Page.t()} | {:error, KSeF.Error.t()}
+  defp do_query_metadata(config, session, filters, opts, page_size) do
     query = [
       pageOffset: Keyword.get(opts, :page_offset, 0),
-      pageSize: Keyword.get(opts, :page_size, @default_page_size),
+      pageSize: page_size,
       sortOrder: opts |> Keyword.get(:sort_order, :asc) |> sort_order()
     ]
 
@@ -135,7 +159,7 @@ defmodule KSeF.Invoices do
 
     Stream.resource(
       fn -> initial_state(filters, opts) end,
-      &next_page(&1, config, session, date_type, opts),
+      &next_page(&1, config, session, date_type),
       fn _state -> :ok end
     )
   end
@@ -363,6 +387,7 @@ defmodule KSeF.Invoices do
       # empty windows forever. No invoice can be dated after now.
       final_to: to || Keyword.get(opts, :now, DateTime.utc_now()),
       offset: 0,
+      page_size: Keyword.get(opts, :page_size, @default_page_size),
       cursor: nil,
       pages: 0,
       stop_at_hwm?: Keyword.get(opts, :stop_at_hwm, false),
@@ -370,21 +395,21 @@ defmodule KSeF.Invoices do
     }
   end
 
-  @spec next_page(map(), KSeF.Config.t(), Session.t(), KSeF.Types.date_type(), keyword()) ::
+  @spec next_page(map(), KSeF.Config.t(), Session.t(), KSeF.Types.date_type()) ::
           {[Metadata.t()], map()} | {:halt, map()}
-  defp next_page(%{done?: true} = state, _config, _session, _date_type, _opts),
+  defp next_page(%{done?: true} = state, _config, _session, _date_type),
     do: {:halt, state}
 
-  defp next_page(%{pages: pages} = state, _config, _session, _date_type, _opts)
+  defp next_page(%{pages: pages} = state, _config, _session, _date_type)
        when pages >= @max_pages,
        do: {:halt, state}
 
-  defp next_page(state, config, session, date_type, opts) do
+  defp next_page(state, config, session, date_type) do
     filters = Query.put_range(state.filters, state.window_from, window_to(state))
 
     case query_metadata(config, session, filters,
            page_offset: state.offset,
-           page_size: Keyword.get(opts, :page_size, @default_page_size),
+           page_size: state.page_size,
            sort_order: :asc
          ) do
       {:ok, page} ->
@@ -413,12 +438,21 @@ defmodule KSeF.Invoices do
     state = %{state | pages: state.pages + 1, cursor: cursor}
 
     cond do
+      # An empty page means this window is exhausted, whatever `hasMore` claims.
+      # Trusting `hasMore` here would leave the offset unchanged and repeat the
+      # identical request until the page guard tripped.
+      page.invoices == [] ->
+        {[], next_window(state, page)}
+
       page.has_more? and page.truncated? ->
         # The 10 000-record cap: advancing the offset cannot reach the rest, so
         # re-anchor the window and start again from offset zero.
         {page.invoices, reanchor(state, page, cursor)}
 
       page.has_more? ->
+        # By how many rows came back, not by the page size: a short page would
+        # otherwise skip the rows between. The empty-page clause above is what
+        # guarantees this always makes progress.
         {page.invoices, %{state | offset: state.offset + length(page.invoices)}}
 
       true ->

@@ -59,6 +59,51 @@ defmodule KSeF.Invoice.BuilderTest do
       refute xml =~ "<P_13_1>100.00</P_13_1>"
     end
 
+    test "merges rates that share an FA field into one element" do
+      # 22% and 23% both report through P_13_1/P_14_1. Emitting one element per
+      # rate produced two <P_13_1> elements, which is not valid FA(3).
+      assert {:ok, xml} =
+               Builder.build(
+                 Keyword.put(@minimal, :lines, [
+                   [description: "Current rate", net_amount: "1000.00", vat_rate: "23"],
+                   [description: "Historic rate", net_amount: "500.00", vat_rate: "22"]
+                 ])
+               )
+
+      assert length(Regex.scan(~r|<P_13_1>|, xml)) == 1
+      assert length(Regex.scan(~r|<P_14_1>|, xml)) == 1
+      assert xml =~ "<P_13_1>1500.00</P_13_1>"
+      # 230.00 + 110.00
+      assert xml =~ "<P_14_1>340.00</P_14_1>"
+      assert xml =~ "<P_15>1840.00</P_15>"
+    end
+
+    test "merges an explicit VAT summary that shares a field too" do
+      opts =
+        Keyword.put(@minimal, :vat_summary, [
+          [rate: "23", net: "1000.00", vat: "230.00"],
+          [rate: "22", net: "500.00", vat: "110.00"]
+        ])
+
+      assert {:ok, xml} = Builder.build(opts)
+      assert length(Regex.scan(~r|<P_13_1>|, xml)) == 1
+    end
+
+    test "keeps rates in different fields separate" do
+      assert {:ok, xml} =
+               Builder.build(
+                 Keyword.put(@minimal, :lines, [
+                   [description: "A", net_amount: "1000.00", vat_rate: "23"],
+                   [description: "B", net_amount: "500.00", vat_rate: "8"],
+                   [description: "C", net_amount: "100.00", vat_rate: "5"]
+                 ])
+               )
+
+      assert xml =~ "<P_13_1>1000.00</P_13_1>"
+      assert xml =~ "<P_13_2>500.00</P_13_2>"
+      assert xml =~ "<P_13_3>100.00</P_13_3>"
+    end
+
     test "treats non-numeric rates as having no VAT, not zero VAT" do
       # "zw" (exempt), "np" (not subject) and "oo" (reverse charge) are outside
       # the rate system; emitting a VAT amount for them would be wrong.

@@ -91,7 +91,10 @@ defmodule KSeF.Invoice.Parser do
     "KOR_ROZ" => :settlement_correction
   }
 
-  @purchase_order_keys ~w[zamowienie zamówienie order po nr zamowienia nr zamówienia]
+  # Matched as whole words, not substrings: "po" occurs inside ordinary Polish
+  # words such as "sposób" and "pozycja", and substring matching read a
+  # `DodatkowyOpis` key of "Sposób płatności" as a purchase-order label.
+  @purchase_order_words ~w[zamowienie zamówienie zamowienia zamówienia order po p.o.]
 
   @doc """
   Parses invoice XML into a `KSeF.Invoice`.
@@ -348,14 +351,20 @@ defmodule KSeF.Invoice.Parser do
 
   @spec purchase_order_key?(String.t()) :: boolean()
   defp purchase_order_key?(key) do
-    normalized = String.downcase(String.trim(key))
-
-    Enum.any?(@purchase_order_keys, &String.contains?(normalized, &1))
+    key
+    |> String.downcase()
+    |> String.split(~r/[^\p{L}\p{N}.]+/u, trim: true)
+    |> Enum.any?(&(&1 in @purchase_order_words))
   end
+
+  # The reference must look like an identifier — containing a digit — and the label
+  # must be a whole word. Without both, prose like "Zapłata po terminie" produced
+  # "terminie" as a purchase order.
+  @order_reference ~r/\b(?:zam[oó]wienie(?:\s+nr)?|order|PO)\b[\s:#nr.]*([A-Za-z0-9][A-Za-z0-9\/\-_]*\d[A-Za-z0-9\/\-_]*)/iu
 
   @spec extract_order_reference(String.t()) :: String.t() | nil
   defp extract_order_reference(text) do
-    case Regex.run(~r/(?:zam[oó]wienie|order|PO)[\s:#]*([A-Za-z0-9\/\-_]+)/iu, text) do
+    case Regex.run(@order_reference, text) do
       [_all, reference] -> presence(reference)
       _no_match -> nil
     end

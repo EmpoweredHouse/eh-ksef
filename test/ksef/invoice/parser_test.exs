@@ -166,6 +166,47 @@ defmodule KSeF.Invoice.ParserTest do
     end
   end
 
+  describe "purchase order extraction is a heuristic, and must not over-reach" do
+    test "ignores a DodatkowyOpis key that merely contains 'po' as a substring" do
+      # "sposób" contains "po"; substring matching read payment terms as an order.
+      xml =
+        ~s(<Faktura><Fa><P_2>FV/1</P_2><DodatkowyOpis><Klucz>Sposób płatności</Klucz><Wartosc>przelew 14 dni</Wartosc></DodatkowyOpis></Fa></Faktura>)
+
+      assert Parser.parse!(xml).purchase_order == nil
+    end
+
+    test "still reads a genuine order key" do
+      xml =
+        ~s(<Faktura><Fa><P_2>FV/1</P_2><DodatkowyOpis><Klucz>Zamówienie</Klucz><Wartosc>PO-2026-4471</Wartosc></DodatkowyOpis></Fa></Faktura>)
+
+      assert Parser.parse!(xml).purchase_order == "PO-2026-4471"
+    end
+
+    test "ignores footer prose that happens to contain 'po'" do
+      xml =
+        ~s(<Faktura><Fa><P_2>FV/1</P_2><StopkaFaktury><Informacje><StopkaFaktury>Zapłata po terminie skutkuje odsetkami</StopkaFaktury></Informacje></StopkaFaktury></Fa></Faktura>)
+
+      assert Parser.parse!(xml).purchase_order == nil
+    end
+
+    test "requires a reference to look like an identifier" do
+      # A label followed by prose is not an order number.
+      xml =
+        ~s(<Faktura><Fa><P_2>FV/1</P_2><StopkaFaktury><Informacje><StopkaFaktury>Zamówienie zostało zrealizowane</StopkaFaktury></Informacje></StopkaFaktury></Fa></Faktura>)
+
+      assert Parser.parse!(xml).purchase_order == nil
+    end
+
+    test "reads a labelled reference out of footer prose" do
+      for text <- ["Zamówienie: PO-2026-4471", "Order 4471/A", "zamówienie nr 12345"] do
+        xml =
+          ~s(<Faktura><Fa><P_2>FV/1</P_2><StopkaFaktury><Informacje><StopkaFaktury>#{text}</StopkaFaktury></Informacje></StopkaFaktury></Fa></Faktura>)
+
+        refute Parser.parse!(xml).purchase_order == nil, "failed for #{inspect(text)}"
+      end
+    end
+  end
+
   describe "missing and malformed input" do
     test "reports malformed XML rather than raising" do
       assert {:error, %KSeF.Error{kind: :validation}} = Parser.parse("<Faktura>")

@@ -79,6 +79,18 @@ defmodule KSeF.InvoicesTest do
                )
     end
 
+    test "rejects a page size above the cap before making a request", ctx do
+      # KSeF caps pageSize at 100; sending more is rejected remotely, which costs
+      # a request and returns a Polish error message.
+      assert {:error, %KSeF.Error{kind: :validation, message: message}} =
+               Invoices.query_metadata(ctx.config, ctx.session, ctx.filters, page_size: 5_000)
+
+      assert message =~ "between 1 and 100"
+
+      assert {:error, %KSeF.Error{kind: :validation}} =
+               Invoices.query_metadata(ctx.config, ctx.session, ctx.filters, page_size: 0)
+    end
+
     test "rejects invalid filters before making a request", ctx do
       assert_raise NimbleOptions.ValidationError, fn ->
         Invoices.query_metadata(ctx.config, ctx.session, subject_type: :nonsense)
@@ -222,6 +234,24 @@ defmodule KSeF.InvoicesTest do
       # 89 days, the widest range KSeF accepts.
       assert to == "2026-03-31T00:00:00Z"
       assert_received {:window, "2026-03-31T00:00:00Z", _next}
+    end
+
+    test "an empty page ends the window even when hasMore says otherwise", ctx do
+      # This is the runaway: with `hasMore: true` and no invoices the offset never
+      # advanced, so the identical request repeated 10 000 times.
+      count = :counters.new(1, [])
+
+      stub_with(fn conn ->
+        :counters.add(count, 1, 1)
+        Req.Test.json(conn, %{"invoices" => [], "hasMore" => true, "isTruncated" => false})
+      end)
+
+      assert [] =
+               ctx.config
+               |> Invoices.stream_metadata(ctx.session, ctx.filters)
+               |> Enum.to_list()
+
+      assert :counters.get(count, 1) == 1
     end
 
     test "an open-ended range still terminates", ctx do
