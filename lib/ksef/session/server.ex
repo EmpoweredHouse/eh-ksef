@@ -48,12 +48,15 @@ defmodule KSeF.Session.Server do
 
   ## Failure policy
 
-  Servers are **temporary**, not restarted automatically. A session server that
-  cannot authenticate would fail identically on every restart, and because all
-  servers share one `DynamicSupervisor`, a restart loop for one taxpayer would
-  exhaust the supervisor's restart budget and take every other taxpayer's session
-  down with it. Deciding whether to retry — and whether the credentials need
-  attention first — belongs to the caller.
+  **Authentication failure does not kill the server.** It can fail for transient
+  reasons — KSeF briefly unreachable, a rate limit — and stopping the process would
+  turn a blip into a permanent outage. A server that cannot authenticate stays up
+  with no session; each `session/1` call retries and returns the error to that
+  caller.
+
+  Servers are also **temporary**, so a crash is not restarted automatically. All
+  servers share one `DynamicSupervisor`, and a restart loop for one taxpayer would
+  exhaust its restart budget and take every other taxpayer's session down with it.
 
   ## One session per context
 
@@ -216,9 +219,21 @@ defmodule KSeF.Session.Server do
   def handle_continue(:authenticate, state) do
     # A stored session may still be usable, which saves a round trip and, more
     # importantly, avoids opening a second session against the per-context limit.
+    #
+    # A failure here does *not* stop the server. Authentication can fail for
+    # transient reasons — KSeF being briefly unreachable, a rate limit — and
+    # killing the process would turn a blip into a permanent outage for a
+    # long-running service. Instead the session stays nil and the next
+    # `session/1` call retries, surfacing the error to that caller.
     case KSeF.TokenStore.fetch(state.config, state.key) do
-      {:ok, session} -> {:noreply, adopt(state, session)}
-      :error -> establish(state)
+      {:ok, session} ->
+        {:noreply, adopt(state, session)}
+
+      :error ->
+        case KSeF.Auth.authenticate(state.config, state.credential) do
+          {:ok, session} -> {:noreply, adopt(state, session)}
+          {:error, _reason} -> {:noreply, state, state.idle_timeout}
+        end
     end
   end
 
@@ -260,16 +275,6 @@ defmodule KSeF.Session.Server do
   # --- Private --------------------------------------------------------------
 
   defp via(key), do: {:via, Registry, {KSeF.Session.Registry, key}}
-
-  defp establish(state) do
-    case KSeF.Auth.authenticate(state.config, state.credential) do
-      {:ok, session} ->
-        {:noreply, adopt(state, session)}
-
-      {:error, reason} ->
-        {:stop, {:authentication_failed, reason}, state}
-    end
-  end
 
   defp adopt(state, session) do
     :ok = KSeF.TokenStore.put(state.config, state.key, session)

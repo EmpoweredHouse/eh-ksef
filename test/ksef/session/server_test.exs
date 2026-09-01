@@ -127,6 +127,59 @@ defmodule KSeF.Session.ServerTest do
       assert :counters.get(counter, 1) == 0
     end
 
+    test "survives an authentication failure at startup and retries on demand", ctx do
+      # A transient failure must not turn into a permanent outage for a
+      # long-running service, so the process stays up with no session and the
+      # next call tries again.
+      attempts = :counters.new(1, [])
+
+      stub_with(fn conn ->
+        case conn.request_path do
+          "/v2/auth/challenge" ->
+            :counters.add(attempts, 1, 1)
+
+            if :counters.get(attempts, 1) == 1 do
+              conn |> Conn.put_status(503) |> Req.Test.json(%{"title" => "Service Unavailable"})
+            else
+              Req.Test.json(conn, @challenge)
+            end
+
+          "/v2/auth/ksef-token" ->
+            conn |> Conn.put_status(202) |> Req.Test.json(@accepted)
+
+          "/v2/auth/" <> _reference when conn.method == "GET" ->
+            Req.Test.json(conn, %{"status" => %{"code" => 200, "description" => "ok"}})
+
+          "/v2/auth/token/redeem" ->
+            Req.Test.json(conn, %{
+              "accessToken" => %{"token" => "access", "validUntil" => expires_in(3600)},
+              "refreshToken" => %{"token" => "refresh", "validUntil" => expires_in(86_400)}
+            })
+        end
+      end)
+
+      assert {:ok, pid} =
+               Server.start(key: ctx.key, config: ctx.config, credential: ctx.credential)
+
+      # Startup failed, but the process is still alive...
+      assert Process.alive?(pid)
+      # ...and the first call retries and succeeds.
+      assert {:ok, %{access_token: "access"}} = Server.session(ctx.key)
+      assert :counters.get(attempts, 1) == 2
+    end
+
+    test "keeps returning the error while authentication keeps failing", ctx do
+      stub_json(%{"title" => "Unauthorized", "detail" => "Bad token"}, status: 401)
+
+      assert {:ok, pid} =
+               Server.start(key: ctx.key, config: ctx.config, credential: ctx.credential)
+
+      assert {:error, %KSeF.Error{kind: :unauthorized}} = Server.session(ctx.key)
+      assert {:error, %KSeF.Error{kind: :unauthorized}} = Server.session(ctx.key)
+      # Still alive: recovery is possible once the credential is fixed.
+      assert Process.alive?(pid)
+    end
+
     test "ensure_started/1 is idempotent", ctx do
       counter = :counters.new(2, [])
       stub_auth(3600, counter)
