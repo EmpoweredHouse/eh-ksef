@@ -41,6 +41,51 @@ config :ksef, KSeF.Server,
 For signature-based authentication — the only way to reach the certificate endpoints —
 give `:key_pem` and `:certificate_pem` instead of `:ksef_token`.
 
+## In a container
+
+The [`Dockerfile`](https://github.com/appunite/ksef/blob/main/Dockerfile) builds a release
+of this service and nothing else;
+the library itself needs no container. `config/runtime.exs` reads the same environment
+variables the Mix task does, and the release binds to `0.0.0.0` because a container
+that bound to the loopback address would be unreachable.
+
+```bash
+docker build -t ksef .
+
+docker run --rm -p 4000:4000 \
+  -e KSEF_ENVIRONMENT=test \
+  -e KSEF_NIP=5265877635 \
+  -e KSEF_TOKEN=... \
+  -e KSEF_SERVER_API_KEY=$(openssl rand -hex 32) \
+  ksef
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `KSEF_ENVIRONMENT` | `test` (default), `demo` or `prod` |
+| `KSEF_NIP` | the taxpayer to act for |
+| `KSEF_TOKEN` | a KSeF token from the taxpayer portal |
+| `KSEF_KEY_PEM` / `KSEF_CERT_PEM` | *paths inside the container* to a key and certificate, instead of a token |
+| `KSEF_SERVER_API_KEY` | required; the service refuses to start without it |
+| `KSEF_SERVER_PORT` | defaults to `4000` |
+| `KSEF_SERVER_IP` | defaults to `0.0.0.0` in the image |
+
+For certificate authentication, mount the key rather than baking it into an image:
+
+```bash
+docker run --rm -p 4000:4000 \
+  -v "$PWD/secrets:/secrets:ro" \
+  -e KSEF_KEY_PEM=/secrets/ksef.key \
+  -e KSEF_CERT_PEM=/secrets/ksef.crt \
+  -e KSEF_NIP=5265877635 \
+  -e KSEF_SERVER_API_KEY=... \
+  ksef
+```
+
+The container runs as an unprivileged user, and its `HEALTHCHECK` polls `/healthz` —
+which answers even while KSeF itself is unreachable, so it measures this service
+rather than the Ministry's.
+
 The service binds to `127.0.0.1` by default. It holds a live KSeF session and can issue
 invoices in the taxpayer's name, so put it behind something that terminates TLS and
 authenticates callers rather than exposing it directly.

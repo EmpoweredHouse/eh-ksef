@@ -71,10 +71,15 @@ The collective session UPO covers everything the session accepted:
 ## Batch
 
 ```elixir
-archive = build_zip(invoice_xmls)
-parts = KSeF.Sessions.split_package(config, archive)
+archive = KSeF.Sessions.build_archive(%{"FV-1.xml" => xml, "FV-2.xml" => other_xml})
 
-{:ok, sending} = KSeF.Sessions.open_batch(config, session, archive, parts)
+# The key is needed before the session opens, because every part is encrypted
+# before the package is declared.
+{:ok, encryption} = KSeF.Crypto.generate_encryption(config)
+{:ok, parts} = KSeF.Sessions.prepare_package(config, archive, encryption)
+
+{:ok, sending} =
+  KSeF.Sessions.open_batch(config, session, archive, parts, encryption: encryption)
 
 for {request, part} <- Enum.zip(sending.upload_requests, parts) do
   :ok = KSeF.Sessions.upload_part(config, request, part.content)
@@ -84,9 +89,30 @@ end
 {:ok, info} = KSeF.Sessions.await(config, session, sending)
 ```
 
-The package and every part are declared up front — size and hash — and KSeF returns a
-presigned URL per part. Those URLs and their headers are used verbatim, because the
-signature covers them. Parts are capped at 50 MB.
+The package and every part are declared up front, and KSeF returns a presigned URL
+per part. Those URLs, their method and their headers are replayed verbatim — the
+signature covers them, so an added header breaks the upload.
+
+**The two metadata sets describe different bytes**, which is the easiest thing to get
+wrong here:
+
+| Field | Describes |
+| --- | --- |
+| `batchFile.fileSize` / `fileHash` | the **plaintext** archive |
+| `fileParts[].fileSize` / `fileHash` | each **encrypted** part, as uploaded |
+
+So the archive is split first and each part encrypted separately — not encrypted whole
+and then split, which would make the parts undecryptable on their own.
+`prepare_package/4` does this and returns both sets; `open_batch/5` puts each where it
+belongs. KSeF verifies the part hashes against what actually arrives.
+
+Parts are capped at 100 MB measured **before** encryption
+(`KSeF.Limits.batch_part_max_bytes/0`); note this differs from the 50 MiB parts of an
+invoice export, which are measured after encryption.
+
+Once the session closes, `KSeF.Sessions.invoices/4` returns a `KSeF.Sessions.InvoiceStatus`
+per invoice with its KSeF number, and `info.upo_reference_numbers` leads to the
+collective UPO via `KSeF.Sessions.session_upo/4`.
 
 ## Schemas
 

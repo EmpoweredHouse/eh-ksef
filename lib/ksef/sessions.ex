@@ -201,7 +201,9 @@ defmodule KSeF.Sessions do
   part — and KSeF replies with a presigned URL per part. Upload them with
   `upload_part/3`, then `close_batch/3`.
 
-  Parts are capped at `KSeF.Limits.batch_part_max_bytes/0` (50 MB).
+  `parts` must describe the **encrypted** bytes you will upload, while `archive` is
+  the **plaintext** package — KSeF checks both. `prepare_package/4` produces the
+  right shape; see its docs for why the two differ.
 
   ## Options
 
@@ -212,8 +214,11 @@ defmodule KSeF.Sessions do
 
   ## Examples
 
-      parts = KSeF.Sessions.split_package(config, encrypted_archive)
-      {:ok, sending} = KSeF.Sessions.open_batch(config, session, archive, parts)
+      {:ok, encryption} = KSeF.Crypto.generate_encryption(config)
+      {:ok, parts} = KSeF.Sessions.prepare_package(config, archive, encryption)
+
+      {:ok, sending} =
+        KSeF.Sessions.open_batch(config, session, archive, parts, encryption: encryption)
 
       for {request, part} <- Enum.zip(sending.upload_requests, parts) do
         :ok = KSeF.Sessions.upload_part(config, request, part.content)
@@ -310,19 +315,112 @@ defmodule KSeF.Sessions do
   end
 
   @doc """
-  Splits a package into parts small enough for a batch upload, with the hashes KSeF
-  requires declared for each.
+  Builds a ZIP archive from invoice XML documents.
 
-  ## Options
+  Batch sending takes one archive rather than one request per invoice. Entries are
+  named `<index>.xml` unless you supply your own names.
 
-    * `:part_size` — maximum bytes per part. Default `KSeF.Limits.batch_part_max_bytes/0`.
+  ## Examples
+
+      archive = KSeF.Sessions.build_archive([invoice_xml, another_xml])
+
+      archive = KSeF.Sessions.build_archive(%{"FV-1.xml" => xml, "FV-2.xml" => other})
+  """
+  @spec build_archive([iodata()] | %{optional(String.t()) => iodata()}) :: binary()
+  def build_archive(invoices) when is_list(invoices) do
+    invoices
+    |> Enum.with_index(1)
+    |> Map.new(fn {xml, index} -> {"#{index}.xml", xml} end)
+    |> build_archive()
+  end
+
+  def build_archive(invoices) when is_map(invoices) do
+    invoices
+    |> Enum.sort_by(fn {name, _xml} -> name end)
+    |> Enum.map(fn {name, xml} ->
+      Zstream.entry(name, [IO.iodata_to_binary(xml)], coder: Zstream.Coder.Deflate)
+    end)
+    |> Zstream.zip()
+    |> Enum.to_list()
+    |> IO.iodata_to_binary()
+  end
+
+  @doc """
+  Splits a plaintext archive into parts and encrypts each one, ready for `open_batch/5`.
+
+  The protocol asks for two different things, which is easy to get wrong:
+
+    * `batchFile.fileSize` and `fileHash` describe the **plaintext** archive;
+    * each `fileParts[]` entry describes the **encrypted** part that is uploaded.
+
+  So the archive is split first and each part encrypted separately — not encrypted
+  whole and then split. This function returns both sets of metadata, and
+  `open_batch/5` puts each in its right place.
+
+  Parts are capped at `KSeF.Limits.batch_part_max_bytes/0`, measured before
+  encryption; override with `:part_size`.
+
+  ## Examples
+
+      {:ok, encryption} = KSeF.Crypto.generate_encryption(config)
+      {:ok, parts} = KSeF.Sessions.prepare_package(config, archive, encryption)
+
+      {:ok, sending} = KSeF.Sessions.open_batch(config, session, archive, parts,
+                         encryption: encryption)
+
+      for {request, part} <- Enum.zip(sending.upload_requests, parts) do
+        :ok = KSeF.Sessions.upload_part(config, request, part.content)
+      end
+  """
+  @spec prepare_package(KSeF.Config.t(), binary(), Encryption.t(), keyword()) ::
+          {:ok, [map()]} | {:error, KSeF.Error.t()}
+  def prepare_package(%KSeF.Config{} = config, archive, %Encryption{} = encryption, opts \\ []) do
+    size = Keyword.get(opts, :part_size, KSeF.Limits.batch_part_max_bytes())
+
+    archive
+    |> chunk(size)
+    |> Enum.with_index(1)
+    |> Enum.reduce_while({:ok, []}, fn {plaintext, ordinal}, {:ok, acc} ->
+      case KSeF.Crypto.encrypt(config, plaintext, encryption) do
+        {:ok, ciphertext} ->
+          encrypted = KSeF.Crypto.file_metadata(config, ciphertext)
+          plain = KSeF.Crypto.file_metadata(config, plaintext)
+
+          part = %{
+            ordinal: ordinal,
+            content: ciphertext,
+            size: encrypted.size,
+            hash: encrypted.hash,
+            plaintext_size: plain.size,
+            plaintext_hash: plain.hash
+          }
+
+          {:cont, {:ok, [part | acc]}}
+
+        {:error, _reason} = error ->
+          {:halt, error}
+      end
+    end)
+    |> case do
+      {:ok, parts} -> {:ok, Enum.reverse(parts)}
+      error -> error
+    end
+  end
+
+  @doc """
+  Splits a binary into parts and reports each one's size and SHA-256.
+
+  A lower-level companion to `prepare_package/4`, for callers doing their own
+  encryption. It does **not** encrypt, so the metadata it returns describes the
+  bytes you passed in — pass already-encrypted parts, or the `fileParts` you
+  declare will not match what you upload.
 
   ## Examples
 
       iex> config = KSeF.Config.new(environment: :test)
-      iex> parts = KSeF.Sessions.split_package(config, :binary.copy("x", 100), part_size: 40)
-      iex> Enum.map(parts, & &1.ordinal)
-      [1, 2, 3]
+      iex> [part] = KSeF.Sessions.split_package(config, "hello")
+      iex> {part.ordinal, part.size}
+      {1, 5}
   """
   @spec split_package(KSeF.Config.t(), binary(), keyword()) :: [map()]
   def split_package(%KSeF.Config{} = config, package, opts \\ []) do

@@ -402,6 +402,16 @@ curl -H "Authorization: Bearer $KSEF_SERVER_API_KEY" \
 It serves **one taxpayer**, keeps the session fresh itself, and returns RFC 7807 errors
 in the same shape KSeF uses. It describes itself at `GET /openapi.json`.
 
+The same service ships as a container — the
+[`Dockerfile`](https://github.com/appunite/ksef/blob/main/Dockerfile) builds a release
+of it, configured entirely from the environment:
+
+```bash
+docker build -t ksef .
+docker run --rm -p 4000:4000 \
+  -e KSEF_NIP=5265877635 -e KSEF_TOKEN=... -e KSEF_SERVER_API_KEY=... ksef
+```
+
 `:plug` and `:bandit` are optional dependencies, so using the library alone pulls
 neither. See [`guides/server.md`](guides/server.md).
 

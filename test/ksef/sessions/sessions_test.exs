@@ -408,4 +408,88 @@ defmodule KSeF.SessionsTest do
       end
     end
   end
+
+  describe "build_archive/1" do
+    test "produces a ZIP readable by the standard library" do
+      archive = Sessions.build_archive(["<a>1</a>", "<b>2</b>"])
+
+      assert binary_part(archive, 0, 2) == "PK"
+      assert {:ok, entries} = :zip.extract(archive, [:memory])
+
+      assert entries
+             |> Enum.map(fn {name, content} -> {to_string(name), content} end)
+             |> Enum.sort() == [{"1.xml", "<a>1</a>"}, {"2.xml", "<b>2</b>"}]
+    end
+
+    test "accepts explicit entry names" do
+      archive = Sessions.build_archive(%{"FV-1.xml" => "<a/>", "FV-2.xml" => "<b/>"})
+
+      assert {:ok, entries} = :zip.extract(archive, [:memory])
+      names = entries |> Enum.map(fn {name, _} -> to_string(name) end) |> Enum.sort()
+
+      assert names == ["FV-1.xml", "FV-2.xml"]
+    end
+
+    test "round-trips Polish characters" do
+      xml = "<Nazwa>Zażółć gęślą jaźń</Nazwa>"
+
+      assert {:ok, [{_name, content}]} =
+               ["FV.xml"] && :zip.extract(Sessions.build_archive([xml]), [:memory])
+
+      assert content == xml
+    end
+  end
+
+  describe "prepare_package/4" do
+    setup %{config: config} do
+      {certificate, _key} = KSeF.KeyStore.Static.self_signed(:symmetric_key_encryption)
+      KSeF.KeyStore.Static.put_certificates([certificate])
+      config = %{config | key_store: KSeF.KeyStore.Static}
+      {:ok, encryption} = KSeF.Crypto.generate_encryption(config, certificate)
+
+      {:ok, config: config, encryption: encryption}
+    end
+
+    test "declares the encrypted bytes, not the plaintext ones", ctx do
+      # KSeF checks `fileParts[].fileHash` against what is uploaded, and what is
+      # uploaded is ciphertext. Declaring the plaintext hash fails the whole batch.
+      archive = Sessions.build_archive(["<a>1</a>"])
+
+      assert {:ok, [part]} = Sessions.prepare_package(ctx.config, archive, ctx.encryption)
+
+      assert part.size == byte_size(part.content)
+      assert part.hash == KSeF.Crypto.file_metadata(ctx.config, part.content).hash
+      refute part.hash == part.plaintext_hash
+    end
+
+    test "splits before encrypting, so each part decrypts on its own", ctx do
+      archive = Sessions.build_archive(Enum.map(1..5, &"<inv>#{&1}</inv>"))
+
+      assert {:ok, parts} =
+               Sessions.prepare_package(ctx.config, archive, ctx.encryption, part_size: 40)
+
+      assert length(parts) > 1
+
+      rebuilt =
+        Enum.map_join(parts, fn part ->
+          {:ok, plaintext} = KSeF.Crypto.decrypt(ctx.config, part.content, ctx.encryption)
+          plaintext
+        end)
+
+      assert rebuilt == archive
+    end
+
+    test "numbers parts from one, in order", ctx do
+      archive = Sessions.build_archive(Enum.map(1..4, &"<inv>#{&1}</inv>"))
+
+      assert {:ok, parts} =
+               Sessions.prepare_package(ctx.config, archive, ctx.encryption, part_size: 50)
+
+      assert Enum.map(parts, & &1.ordinal) == Enum.to_list(1..length(parts))
+    end
+
+    test "an empty archive yields no parts", ctx do
+      assert {:ok, []} = Sessions.prepare_package(ctx.config, "", ctx.encryption)
+    end
+  end
 end

@@ -89,6 +89,29 @@ defmodule KSeF.Crypto do
     do: crypto.generate_encryption(certificate)
 
   @doc """
+  Generates an encryption using the Ministry of Finance key fetched from the
+  configured `KSeF.KeyStore`.
+
+  Most of the time you do not need this: `KSeF.Sessions.open_online/3`,
+  `KSeF.Sessions.open_batch/5` and `KSeF.Invoices.export/4` all generate one for
+  you. Reach for it when you need the key *before* opening the session — batch
+  sending does, because every part is encrypted before the package is declared.
+
+  ## Examples
+
+      {:ok, encryption} = KSeF.Crypto.generate_encryption(config)
+      {:ok, parts} = KSeF.Sessions.prepare_package(config, archive, encryption)
+      {:ok, sending} = KSeF.Sessions.open_batch(config, session, archive, parts,
+                         encryption: encryption)
+  """
+  @spec generate_encryption(KSeF.Config.t()) :: {:ok, Encryption.t()} | {:error, KSeF.Error.t()}
+  def generate_encryption(%KSeF.Config{} = config) do
+    with {:ok, certificate} <- KSeF.KeyStore.fetch(config, :symmetric_key_encryption) do
+      generate_encryption(config, certificate)
+    end
+  end
+
+  @doc """
   Encrypts a payload with the key and IV from a `KSeF.Crypto.Encryption`.
 
   ## Examples

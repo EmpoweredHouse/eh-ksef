@@ -26,7 +26,10 @@ defmodule KSeF.Limits do
   # --- Sending sessions -----------------------------------------------------
 
   @online_session_ttl_seconds 43_200
-  @batch_part_max_bytes 50 * 1024 * 1024
+  # Decimal megabytes, and measured on the *plaintext* part: the guide says
+  # "nie większe niż 100 MB (przed zaszyfrowaniem)". Note this differs from the
+  # 50 MiB parts of an invoice *export*, which are measured after encryption.
+  @batch_part_max_bytes 100 * 1000 * 1000
 
   # --- Fetching invoices ----------------------------------------------------
 
@@ -84,15 +87,19 @@ defmodule KSeF.Limits do
   def online_session_ttl, do: @online_session_ttl_seconds
 
   @doc """
-  Maximum size of a single part of a batch upload package, in bytes (50 MB).
+  Maximum size of one part of a batch upload package, in bytes (100 MB).
 
-  `KSeF.Sessions.open_batch/5` splits the package on this boundary and declares
-  each part's size and hash up front.
+  Measured on the **plaintext** part, before encryption — encrypting adds PKCS#7
+  padding and pushes the uploaded bytes slightly over. `KSeF.Sessions.prepare_package/4`
+  splits on this boundary.
+
+  Not to be confused with `export_part_max_bytes/0`: an export's 50 MiB parts are
+  measured *after* encryption.
 
   ## Examples
 
       iex> KSeF.Limits.batch_part_max_bytes()
-      52_428_800
+      100_000_000
   """
   @spec batch_part_max_bytes() :: pos_integer()
   def batch_part_max_bytes, do: @batch_part_max_bytes

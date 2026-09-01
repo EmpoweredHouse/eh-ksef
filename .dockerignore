@@ -1,0 +1,10 @@
+_build
+deps
+doc
+cover
+.elixir_ls
+.git
+.github
+priv/plts
+erl_crash.dump
+*.beam
