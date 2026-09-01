@@ -30,3 +30,9 @@ All notable changes to this project are documented here. The format follows
 - `KSeF.Signer.Canonicalizer` — Exclusive C14N, correcting `xmerl_c14n`'s handling
   of inherited default namespaces.
 - `KSeF.X509.DN` — RFC 4514 distinguished-name formatting for `ds:X509IssuerName`.
+- `KSeF.Auth` — the full challenge → submit → poll → redeem handshake, plus token
+  refresh and session revocation.
+- `KSeF.Credential` protocol with `KSeF.Credential.Certificate` (XAdES) and
+  `KSeF.Credential.KsefToken` implementations, `KSeF.Context`, `KSeF.Session`.
+- `KSeF.TokenStore` behaviour with an in-memory ETS default, and the optional
+  `KSeF.Session.Server` for background token refresh.
