@@ -95,7 +95,7 @@ defmodule KSeF.Invoice.Builder do
     vat_summary: [
       type: {:list, :keyword_list},
       doc:
-        "Net and VAT totals per rate, as `[rate: \"23\", net: \"1000.00\", vat: \"230.00\"]`. " <>
+        ~S(Net and VAT totals per rate, as `[rate: "23", net: "1000.00", vat: "230.00"]`. ) <>
           "Derived from the lines when omitted."
     ],
     gross_amount: [
