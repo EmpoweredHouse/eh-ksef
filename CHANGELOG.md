@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.0] — unreleased
 
 ### Added
 
@@ -58,4 +58,14 @@ All notable changes to this project are documented here. The format follows
 - `KSeF.Server` — an optional headless HTTP service exposing the library over
   JSON, with RFC 7807 errors, a self-served OpenAPI description, and a one-shot
   invoice submission endpoint. Behind optional `:plug` and `:bandit` dependencies.
-- `mix ksef.server` for running it in development.
+- `mix ksef.server` for running the headless service in development, and
+  `mix ksef.check_endpoints` for diffing implemented endpoints against the
+  bundled OpenAPI description.
+- Guides for authentication, certificates, fetching, sending, testing and the
+  headless service.
+
+### Coverage
+
+34 of the 59 endpoints in KSeF API v2. Authentication, certificates, fetching and
+sending are complete; permissions, KSeF token management, Peppol and rate limits
+are not yet wrapped.
