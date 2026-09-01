@@ -233,7 +233,7 @@ defmodule KSeF.Invoice.Builder do
     ])
   end
 
-  @spec header(DateTime.t()) :: iodata()
+  @spec header(DateTime.t()) :: [iodata()]
   defp header(created_at) do
     [
       "<Naglowek>",
@@ -248,7 +248,7 @@ defmodule KSeF.Invoice.Builder do
     ]
   end
 
-  @spec party(String.t(), keyword()) :: iodata()
+  @spec party(String.t(), keyword()) :: [iodata()]
   defp party(element_name, party) do
     [
       "<",
@@ -265,7 +265,7 @@ defmodule KSeF.Invoice.Builder do
     ]
   end
 
-  @spec address(keyword() | nil) :: iodata()
+  @spec address(keyword() | nil) :: [iodata()]
   defp address(nil), do: []
 
   defp address(address) do
@@ -291,7 +291,7 @@ defmodule KSeF.Invoice.Builder do
     "oo" => {"P_13_10", nil}
   }
 
-  @spec vat_summary([keyword()]) :: iodata()
+  @spec vat_summary([keyword()]) :: [iodata()]
   defp vat_summary(summary) do
     Enum.map(summary, fn entry ->
       rate = entry |> Keyword.fetch!(:rate) |> to_string()
@@ -315,7 +315,7 @@ defmodule KSeF.Invoice.Builder do
     end)
   end
 
-  @spec line({keyword(), pos_integer()}) :: iodata()
+  @spec line({keyword(), pos_integer()}) :: [iodata()]
   defp line({item, index}) do
     [
       "<FaWiersz>",
@@ -330,7 +330,7 @@ defmodule KSeF.Invoice.Builder do
     ]
   end
 
-  @spec payment(keyword()) :: iodata()
+  @spec payment(keyword()) :: [iodata()]
   defp payment(opts) do
     due_date = Keyword.get(opts, :due_date)
     iban = Keyword.get(opts, :iban)
@@ -442,10 +442,10 @@ defmodule KSeF.Invoice.Builder do
 
   # --- XML ------------------------------------------------------------------
 
-  @spec element(String.t(), String.t()) :: iodata()
+  @spec element(String.t(), String.t()) :: [iodata()]
   defp element(name, value), do: ["<", name, ">", escape(value), "</", name, ">"]
 
-  @spec optional_element(String.t() | nil, String.t() | nil) :: iodata()
+  @spec optional_element(String.t() | nil, String.t() | nil) :: [iodata()]
   defp optional_element(nil, _value), do: []
   defp optional_element(_name, nil), do: []
   defp optional_element(name, value), do: element(name, value)

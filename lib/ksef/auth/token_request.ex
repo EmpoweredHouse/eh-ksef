@@ -176,7 +176,7 @@ defmodule KSeF.Auth.TokenRequest do
   @spec subject_identifier_type(subject_identifier_type()) :: String.t()
   defp subject_identifier_type(type), do: Map.fetch!(@subject_identifier_types, type)
 
-  @spec authorization_policy_xml(authorization_policy() | nil) :: iodata()
+  @spec authorization_policy_xml(authorization_policy() | nil) :: [iodata()]
   defp authorization_policy_xml(nil), do: []
 
   defp authorization_policy_xml(policy) do

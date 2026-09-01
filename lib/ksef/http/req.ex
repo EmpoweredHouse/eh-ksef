@@ -174,14 +174,11 @@ defmodule KSeF.HTTP.Req do
   defp maybe_put(opts, _key, nil), do: opts
   defp maybe_put(opts, key, value), do: Keyword.put(opts, key, value)
 
-  @spec normalize_headers(map() | list()) :: [{String.t(), String.t()}]
-  defp normalize_headers(headers) when is_map(headers) do
+  # Req represents response headers as a map of name => [value].
+  @spec normalize_headers(map()) :: [{String.t(), String.t()}]
+  defp normalize_headers(headers) do
     Enum.flat_map(headers, fn {name, values} ->
       Enum.map(List.wrap(values), &{String.downcase(name), to_string(&1)})
     end)
-  end
-
-  defp normalize_headers(headers) when is_list(headers) do
-    Enum.map(headers, fn {name, value} -> {String.downcase(name), to_string(value)} end)
   end
 end

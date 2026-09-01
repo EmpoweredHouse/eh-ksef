@@ -134,7 +134,6 @@ defmodule KSeF.Signer.Canonicalizer do
   @spec prefixed?(tuple()) :: boolean()
   defp prefixed?(element), do: elem(element, @nsinfo) != []
 
-  @spec message(Exception.t() | term()) :: String.t()
-  defp message(%{__exception__: true} = error), do: Exception.message(error)
-  defp message(other), do: inspect(other)
+  @spec message(Exception.t()) :: String.t()
+  defp message(error), do: Exception.message(error)
 end

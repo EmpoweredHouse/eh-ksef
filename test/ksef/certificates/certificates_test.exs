@@ -348,5 +348,36 @@ defmodule KSeF.CertificatesTest do
       # The key never leaves the caller; KSeF cannot reissue it.
       assert elem(private_key, 0) == :ECPrivateKey
     end
+
+    test "says so when KSeF issues a certificate but returns no bytes", ctx do
+      stub_with(fn conn ->
+        case {conn.method, conn.request_path} do
+          {"GET", "/v2/certificates/enrollments/data"} ->
+            Req.Test.json(conn, %{"commonName" => "Acme", "countryName" => "PL"})
+
+          {"POST", "/v2/certificates/enrollments"} ->
+            conn
+            |> Conn.put_status(202)
+            |> Req.Test.json(%{"referenceNumber" => "20260901-CE-ABC"})
+
+          {"GET", "/v2/certificates/enrollments/20260901-CE-ABC"} ->
+            Req.Test.json(conn, %{
+              "status" => %{"code" => 200, "description" => "Wystawiony"},
+              "certificateSerialNumber" => "01ABCDEF"
+            })
+
+          {"POST", "/v2/certificates/retrieve"} ->
+            Req.Test.json(conn, %{"certificates" => []})
+        end
+      end)
+
+      # The generated private key is unrecoverable at this point, so an empty list
+      # must not leak out as a success.
+      assert {:error, %KSeF.Error{kind: :api, message: message}} =
+               Certificates.request(ctx.config, ctx.session, interval: 1)
+
+      assert message =~ "01ABCDEF"
+      assert message =~ "retrieve/3"
+    end
   end
 end

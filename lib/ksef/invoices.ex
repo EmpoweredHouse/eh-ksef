@@ -359,7 +359,9 @@ defmodule KSeF.Invoices do
     %{
       filters: filters,
       window_from: from,
-      final_to: to,
+      # An open-ended range still needs an end, or the walk advances through
+      # empty windows forever. No invoice can be dated after now.
+      final_to: to || Keyword.get(opts, :now, DateTime.utc_now()),
       offset: 0,
       cursor: nil,
       pages: 0,
@@ -398,14 +400,11 @@ defmodule KSeF.Invoices do
 
   # KSeF rejects a range wider than roughly three months, so a long span is walked
   # in windows rather than requested all at once.
-  @spec window_to(map()) :: DateTime.t() | nil
+  @spec window_to(map()) :: DateTime.t()
   defp window_to(state) do
     limit = DateTime.add(state.window_from, KSeF.Limits.max_date_range_days(), :day)
 
-    case state.final_to do
-      nil -> limit
-      final -> if DateTime.compare(final, limit) == :lt, do: final, else: limit
-    end
+    if DateTime.compare(state.final_to, limit) == :lt, do: state.final_to, else: limit
   end
 
   @spec advance(map(), Page.t(), KSeF.Types.date_type()) :: {[Metadata.t()], map()}
@@ -448,25 +447,19 @@ defmodule KSeF.Invoices do
     boundary = effective_end(state, page)
     window_end = window_to(state)
 
-    cond do
-      is_nil(window_end) ->
-        %{state | done?: true}
-
-      not is_nil(boundary) and DateTime.compare(window_end, boundary) != :lt ->
-        %{state | done?: true}
-
-      true ->
-        %{state | window_from: window_end, offset: 0}
+    if DateTime.compare(window_end, boundary) != :lt do
+      %{state | done?: true}
+    else
+      %{state | window_from: window_end, offset: 0}
     end
   end
 
-  @spec effective_end(map(), Page.t()) :: DateTime.t() | nil
+  # With `stop_at_hwm: true` the walk stops at whichever comes first: the requested
+  # end, or the point up to which KSeF says permanent-storage dates are settled.
+  @spec effective_end(map(), Page.t()) :: DateTime.t()
   defp effective_end(%{stop_at_hwm?: true} = state, %Page{permanent_storage_hwm_date: hwm})
        when not is_nil(hwm) do
-    case state.final_to do
-      nil -> hwm
-      final -> if DateTime.compare(final, hwm) == :lt, do: final, else: hwm
-    end
+    if DateTime.compare(state.final_to, hwm) == :lt, do: state.final_to, else: hwm
   end
 
   defp effective_end(state, _page), do: state.final_to

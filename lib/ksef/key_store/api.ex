@@ -185,7 +185,7 @@ defmodule KSeF.KeyStore.API do
   defp ensure_table do
     case :ets.whereis(@table) do
       :undefined ->
-        :ets.new(@table, [:named_table, :public, :set, read_concurrency: true])
+        _tid = :ets.new(@table, [:named_table, :public, :set, read_concurrency: true])
         :ok
 
       _reference ->

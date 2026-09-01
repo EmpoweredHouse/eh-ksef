@@ -81,9 +81,23 @@ defmodule KSeF.Certificates do
          {:ok, csr, private_key} <- CSR.build(data, opts),
          {:ok, enrollment} <- enroll(config, session, csr, opts),
          {:ok, issued} <- await(config, session, enrollment, opts),
-         {:ok, [certificate | _rest]} <-
+         {:ok, certificates} <-
            retrieve(config, session, [issued.certificate_serial_number]) do
-      {:ok, certificate, private_key}
+      case certificates do
+        [certificate | _rest] ->
+          {:ok, certificate, private_key}
+
+        [] ->
+          # The private key is now unrecoverable, so say what happened rather
+          # than returning an empty list the caller has to interpret.
+          {:error,
+           KSeF.Error.new(
+             :api,
+             "KSeF issued certificate #{issued.certificate_serial_number} but returned no " <>
+               "bytes for it; retry with KSeF.Certificates.retrieve/3",
+             reference_number: issued.reference_number
+           )}
+      end
     end
   end
 

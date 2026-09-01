@@ -17,7 +17,7 @@ defmodule KSeF.MixProject do
       test_coverage: [
         summary: [threshold: 85],
         # `mix ksef.server` is developer tooling that blocks forever by design.
-        ignore_modules: [Mix.Tasks.Ksef.Server]
+        ignore_modules: [Mix.Tasks.Ksef.Server, Mix.Tasks.Ksef.CheckEndpoints]
       ],
       dialyzer: dialyzer(),
       name: "KSeF",

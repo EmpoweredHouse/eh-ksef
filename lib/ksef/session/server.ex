@@ -88,7 +88,7 @@ defmodule KSeF.Session.Server do
       {:ok, pid} =
         KSeF.Session.Server.start(key: {:org, 42}, config: config, credential: credential)
   """
-  @spec start([option()]) :: {:ok, pid()} | {:error, term()}
+  @spec start([option()]) :: DynamicSupervisor.on_start_child()
   def start(opts) do
     DynamicSupervisor.start_child(KSeF.Session.Supervisor, {__MODULE__, opts})
   end
@@ -250,7 +250,7 @@ defmodule KSeF.Session.Server do
   def handle_info(:timeout, state) do
     # Idle: let the session expire naturally rather than holding a process per
     # taxpayer forever. It is revoked so it does not count against the limit.
-    if state.session, do: KSeF.Auth.revoke_current_session(state.config, state.session)
+    _ = if state.session, do: KSeF.Auth.revoke_current_session(state.config, state.session)
 
     {:stop, :normal, state}
   end
@@ -306,7 +306,7 @@ defmodule KSeF.Session.Server do
   end
 
   defp schedule_refresh(state) do
-    if state.timer, do: Process.cancel_timer(state.timer)
+    _ = if state.timer, do: Process.cancel_timer(state.timer)
 
     delay = refresh_delay(state.session, state.refresh_margin)
 

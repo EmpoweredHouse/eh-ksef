@@ -224,6 +224,31 @@ defmodule KSeF.InvoicesTest do
       assert_received {:window, "2026-03-31T00:00:00Z", _next}
     end
 
+    test "an open-ended range still terminates", ctx do
+      # Without a :date_to, and with no high-water mark, the walk used to advance
+      # through empty windows until the internal page cap — 10 000 requests.
+      count = :counters.new(1, [])
+
+      stub_with(fn conn ->
+        :counters.add(count, 1, 1)
+        Req.Test.json(conn, %{"invoices" => [], "hasMore" => false, "isTruncated" => false})
+      end)
+
+      filters =
+        Query.new(
+          subject_type: :subject1,
+          date_from: DateTime.add(DateTime.utc_now(), -30, :day)
+        )
+
+      assert [] =
+               ctx.config
+               |> Invoices.stream_metadata(ctx.session, filters)
+               |> Enum.to_list()
+
+      # One window covers 30 days; the walk must stop at "now".
+      assert :counters.get(count, 1) == 1
+    end
+
     test "is lazy — taking a few does not fetch everything", ctx do
       count = :counters.new(1, [])
 

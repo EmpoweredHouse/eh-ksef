@@ -586,7 +586,7 @@ defmodule KSeF.Signer.XmlDSig do
     end
   end
 
-  @spec attribute(tuple(), charlist()) :: String.t() | nil
+  @spec attribute(tuple(), atom()) :: String.t() | nil
   defp attribute(element, name) do
     element
     |> elem(7)
@@ -732,7 +732,6 @@ defmodule KSeF.Signer.XmlDSig do
   @spec escape_attr(String.t()) :: String.t()
   defp escape_attr(text), do: text |> escape() |> String.replace("\"", "&quot;")
 
-  @spec message(Exception.t() | term()) :: String.t()
-  defp message(%{__exception__: true} = error), do: Exception.message(error)
-  defp message(other), do: inspect(other)
+  @spec message(Exception.t()) :: String.t()
+  defp message(error), do: Exception.message(error)
 end

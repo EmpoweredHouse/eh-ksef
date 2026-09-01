@@ -11,13 +11,13 @@ defmodule KSeF.HTTP.Response do
   @typedoc """
   A completed response.
 
-    * `:body` is a decoded map for JSON, or a raw binary for XML, ZIP parts and
-      anything else.
+    * `:body` is a decoded map or **list** for JSON — `GET /security/public-key-certificates`
+      answers with a bare array — or a raw binary for XML, ZIP parts and anything else.
     * `:headers` names are lowercase.
   """
   @type t :: %__MODULE__{
           status: non_neg_integer(),
-          body: map() | binary() | nil,
+          body: map() | list() | binary() | nil,
           headers: [{String.t(), String.t()}]
         }
 
