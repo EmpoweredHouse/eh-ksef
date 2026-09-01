@@ -40,3 +40,7 @@ All notable changes to this project are documented here. The format follows
   data, CSR generation, enrolment, status polling, retrieval and revocation.
 - `KSeF.Certificates.CSR` and `KSeF.X509.DER` — PKCS#10 requests carrying
   attribute OIDs OTP's ASN.1 module cannot encode, verified against OpenSSL.
+- `KSeF.Invoices` — metadata search, a lazy `stream_metadata/4` that handles
+  paging, truncation and range chunking, single-invoice download, and encrypted
+  asynchronous exports with hash verification and decryption.
+- `KSeF.Invoices.Query` — validated search filters.
