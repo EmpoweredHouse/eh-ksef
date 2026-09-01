@@ -49,3 +49,9 @@ All notable changes to this project are documented here. The format follows
   retrieval.
 - `KSeF.FormCode` — invoice schema codes, with an environment check that catches
   FA(2) outside TEST before a request is made.
+- `KSeF.Invoice` and `KSeF.Invoice.Parser` — FA(2) and FA(3) XML parsed into typed
+  structs, with `Decimal` amounts.
+- `KSeF.Invoice.Builder` — FA(3) generation for the common VAT invoice.
+- `KSeF.Invoice.Number` — KSeF number validation, including real-date and
+  NIP-prefix checks.
+- `KSeF.UPO` — parsing the official confirmation of receipt.

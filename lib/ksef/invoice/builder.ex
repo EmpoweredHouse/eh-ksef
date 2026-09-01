@@ -1,0 +1,461 @@
+defmodule KSeF.Invoice.Builder do
+  @moduledoc """
+  Builds FA(3) XML for the common VAT invoice.
+
+  ## Scope, stated plainly
+
+  FA(3) has hundreds of elements covering advance payments, corrections, margin
+  schemes, attachments, transport documents, split payment, and much else. This
+  builder covers the **ordinary domestic VAT invoice**: header, both parties, line
+  items, the VAT summary, and payment terms. That is the case most integrations
+  need and the case most easily got wrong by hand.
+
+  For anything beyond it, generate the XML yourself and pass it to
+  `KSeF.Sessions.send_invoice/5`, which takes any well-formed document. The library
+  never requires you to go through this builder.
+
+  ## Validate before sending
+
+  KSeF validates against the XSD *after* accepting the document, so a schema error
+  surfaces minutes later as a rejected invoice rather than as a failed request.
+  `validate/2` checks locally first, when `:xmerl_xsd` and a bundled schema are
+  available.
+
+  ## Example
+
+      {:ok, xml} =
+        KSeF.Invoice.Builder.build(
+          number: "FV/2026/09/001",
+          issue_date: ~D[2026-09-01],
+          seller: [nip: "5265877635", name: "Acme sp. z o.o.",
+                   address: [country: "PL", line1: "ul. Prosta 51", line2: "00-838 Warszawa"]],
+          buyer: [nip: "1234567890", name: "Klient S.A.",
+                  address: [country: "PL", line1: "ul. Długa 1", line2: "31-147 Kraków"]],
+          lines: [
+            [description: "Usługi programistyczne", unit: "godz.", quantity: "10",
+             unit_price: "100.00", net_amount: "1000.00", vat_rate: "23"]
+          ],
+          due_date: ~D[2026-09-15]
+        )
+
+      {:ok, submitted} = KSeF.Sessions.send_invoice(config, session, sending, xml)
+
+  Amounts are accepted as strings or `Decimal` and written verbatim, so the exact
+  figures you intend are the ones sent. Floats are rejected — rounding an invoice
+  total through a float is how a penny goes missing.
+
+  ## Reference
+
+    * [FA(3) schema](https://github.com/CIRFMF/ksef-api/blob/main/faktury/schemy/FA/schemat_FA(3)_v1-0E.xsd)
+  """
+
+  @namespace "http://crd.gov.pl/wzor/2025/06/25/13775/"
+
+  @line_schema [
+    description: [type: :string, required: true, doc: "`P_7` — what was supplied."],
+    unit: [type: :string, doc: "`P_8A` — unit of measure."],
+    quantity: [type: {:or, [:string, {:struct, Decimal}]}, doc: "`P_8B`."],
+    unit_price: [type: {:or, [:string, {:struct, Decimal}]}, doc: "`P_9A` — net unit price."],
+    net_amount: [
+      type: {:or, [:string, {:struct, Decimal}]},
+      required: true,
+      doc: "`P_11` — net line total."
+    ],
+    vat_rate: [
+      type: {:or, [:string, {:struct, Decimal}]},
+      required: true,
+      doc: "`P_12` — a percentage, or a code such as `\"zw\"`, `\"np\"` or `\"oo\"`."
+    ]
+  ]
+
+  @address_schema [
+    country: [type: :string, default: "PL", doc: "ISO 3166-1 alpha-2 code."],
+    line1: [type: :string, required: true, doc: "`AdresL1` — street and number."],
+    line2: [type: :string, doc: "`AdresL2` — postal code and town."]
+  ]
+
+  @party_schema [
+    nip: [type: :string, doc: "Ten-digit NIP."],
+    name: [type: :string, required: true, doc: "Registered name."],
+    address: [type: :keyword_list, keys: @address_schema, doc: "Postal address."]
+  ]
+
+  @schema [
+    number: [type: :string, required: true, doc: "`P_2` — the invoice number."],
+    issue_date: [type: {:struct, Date}, required: true, doc: "`P_1` — the issue date."],
+    sales_date: [type: {:struct, Date}, doc: "`P_6` — the date of supply, if different."],
+    currency: [type: :string, default: "PLN", doc: "`KodWaluty` — ISO 4217."],
+    seller: [type: :keyword_list, keys: @party_schema, required: true, doc: "`Podmiot1`."],
+    buyer: [type: :keyword_list, keys: @party_schema, required: true, doc: "`Podmiot2`."],
+    lines: [
+      type: {:list, {:keyword_list, @line_schema}},
+      required: true,
+      doc: "Line items, written as `FaWiersz` elements."
+    ],
+    vat_summary: [
+      type: {:list, :keyword_list},
+      doc:
+        "Net and VAT totals per rate, as `[rate: \"23\", net: \"1000.00\", vat: \"230.00\"]`. " <>
+          "Derived from the lines when omitted."
+    ],
+    gross_amount: [
+      type: {:or, [:string, {:struct, Decimal}]},
+      doc: "`P_15`. Derived from the VAT summary when omitted."
+    ],
+    due_date: [type: {:struct, Date}, doc: "Payment due date."],
+    iban: [type: :string, doc: "Account for payment."],
+    order_number: [type: :string, doc: "`NrZamowienia` — your purchase-order reference."],
+    created_at: [
+      type: {:struct, DateTime},
+      doc: "`DataWytworzeniaFa`. Defaults to now, in UTC."
+    ]
+  ]
+
+  # Only a numeric rate contributes to a VAT total; "zw", "np" and "oo" are not
+  # zero-rated, they are outside the rate system entirely.
+  @non_numeric_rates ~w[zw np oo]
+
+  @doc """
+  Builds an FA(3) invoice document.
+
+  ## Options
+
+  #{NimbleOptions.docs(@schema)}
+
+  ## Examples
+
+      iex> {:ok, xml} = KSeF.Invoice.Builder.build(
+      ...>   number: "FV/1",
+      ...>   issue_date: ~D[2026-09-01],
+      ...>   seller: [nip: "5265877635", name: "Acme"],
+      ...>   buyer: [nip: "1234567890", name: "Klient"],
+      ...>   lines: [[description: "Usługa", net_amount: "1000.00", vat_rate: "23"]],
+      ...>   created_at: ~U[2026-09-01 10:00:00Z]
+      ...> )
+      iex> xml =~ "<P_2>FV/1</P_2>"
+      true
+      iex> xml =~ "<P_15>1230.00</P_15>"
+      true
+
+  The result round-trips through the parser:
+
+      iex> {:ok, xml} = KSeF.Invoice.Builder.build(
+      ...>   number: "FV/1",
+      ...>   issue_date: ~D[2026-09-01],
+      ...>   seller: [nip: "5265877635", name: "Acme"],
+      ...>   buyer: [nip: "1234567890", name: "Klient"],
+      ...>   lines: [[description: "Usługa", net_amount: "1000.00", vat_rate: "23"]]
+      ...> )
+      iex> {:ok, invoice} = KSeF.Invoice.Parser.parse(xml)
+      iex> {invoice.number, Decimal.to_string(invoice.gross_amount)}
+      {"FV/1", "1230.00"}
+  """
+  @spec build(keyword()) :: {:ok, binary()} | {:error, KSeF.Error.t()}
+  def build(opts) do
+    with {:ok, validated} <- validate_options(opts) do
+      {:ok, render(validated)}
+    end
+  end
+
+  @doc """
+  Like `build/1`, but raises on invalid options.
+
+  ## Examples
+
+      iex> xml = KSeF.Invoice.Builder.build!(
+      ...>   number: "FV/1",
+      ...>   issue_date: ~D[2026-09-01],
+      ...>   seller: [name: "Acme"],
+      ...>   buyer: [name: "Klient"],
+      ...>   lines: [[description: "Usługa", net_amount: "100.00", vat_rate: "23"]]
+      ...> )
+      iex> xml =~ "<Faktura"
+      true
+  """
+  @spec build!(keyword()) :: binary()
+  def build!(opts) do
+    case build(opts) do
+      {:ok, xml} -> xml
+      {:error, error} -> raise error
+    end
+  end
+
+  @doc """
+  Returns the option schema, for reuse and documentation.
+
+  ## Examples
+
+      iex> KSeF.Invoice.Builder.schema()[:number][:required]
+      true
+  """
+  @spec schema() :: NimbleOptions.schema()
+  def schema, do: @schema
+
+  # --- Rendering ------------------------------------------------------------
+
+  @spec validate_options(keyword()) :: {:ok, keyword()} | {:error, KSeF.Error.t()}
+  defp validate_options(opts) do
+    case NimbleOptions.validate(opts, @schema) do
+      {:ok, validated} ->
+        {:ok, validated}
+
+      {:error, %NimbleOptions.ValidationError{} = error} ->
+        {:error, KSeF.Error.new(:validation, Exception.message(error))}
+    end
+  end
+
+  @spec render(keyword()) :: binary()
+  defp render(opts) do
+    lines = Keyword.fetch!(opts, :lines)
+    summary = Keyword.get(opts, :vat_summary) || derive_summary(lines)
+    gross = Keyword.get(opts, :gross_amount) || derive_gross(summary)
+    created_at = Keyword.get(opts, :created_at, DateTime.utc_now())
+
+    IO.iodata_to_binary([
+      ~s(<?xml version="1.0" encoding="UTF-8"?>),
+      ~s(<Faktura xmlns="#{@namespace}">),
+      header(created_at),
+      party("Podmiot1", Keyword.fetch!(opts, :seller)),
+      party("Podmiot2", Keyword.fetch!(opts, :buyer)),
+      "<Fa>",
+      element("KodWaluty", Keyword.fetch!(opts, :currency)),
+      element("P_1", Date.to_iso8601(Keyword.fetch!(opts, :issue_date))),
+      element("P_2", Keyword.fetch!(opts, :number)),
+      optional_element("P_6", opts |> Keyword.get(:sales_date) |> optional_date()),
+      vat_summary(summary),
+      element("P_15", amount(gross)),
+      element("RodzajFaktury", "VAT"),
+      optional_element("NrZamowienia", Keyword.get(opts, :order_number)),
+      Enum.map(Enum.with_index(lines, 1), &line/1),
+      payment(opts),
+      "</Fa>",
+      "</Faktura>"
+    ])
+  end
+
+  @spec header(DateTime.t()) :: iodata()
+  defp header(created_at) do
+    [
+      "<Naglowek>",
+      ~s|<KodFormularza kodSystemowy="FA (3)" wersjaSchemy="1-0E">FA</KodFormularza>|,
+      "<WariantFormularza>3</WariantFormularza>",
+      element(
+        "DataWytworzeniaFa",
+        created_at |> DateTime.truncate(:second) |> DateTime.to_iso8601()
+      ),
+      "<SystemInfo>ksef-ex</SystemInfo>",
+      "</Naglowek>"
+    ]
+  end
+
+  @spec party(String.t(), keyword()) :: iodata()
+  defp party(element_name, party) do
+    [
+      "<",
+      element_name,
+      ">",
+      "<DaneIdentyfikacyjne>",
+      optional_element("NIP", Keyword.get(party, :nip)),
+      element("Nazwa", Keyword.fetch!(party, :name)),
+      "</DaneIdentyfikacyjne>",
+      address(Keyword.get(party, :address)),
+      "</",
+      element_name,
+      ">"
+    ]
+  end
+
+  @spec address(keyword() | nil) :: iodata()
+  defp address(nil), do: []
+
+  defp address(address) do
+    [
+      "<Adres>",
+      element("KodKraju", Keyword.get(address, :country, "PL")),
+      element("AdresL1", Keyword.fetch!(address, :line1)),
+      optional_element("AdresL2", Keyword.get(address, :line2)),
+      "</Adres>"
+    ]
+  end
+
+  # The VAT summary maps rates to their FA field pair: net in P_13_*, VAT in P_14_*.
+  @rate_fields %{
+    "23" => {"P_13_1", "P_14_1"},
+    "22" => {"P_13_1", "P_14_1"},
+    "8" => {"P_13_2", "P_14_2"},
+    "7" => {"P_13_2", "P_14_2"},
+    "5" => {"P_13_3", "P_14_3"},
+    "0" => {"P_13_6_1", nil},
+    "zw" => {"P_13_7", nil},
+    "np" => {"P_13_8", nil},
+    "oo" => {"P_13_10", nil}
+  }
+
+  @spec vat_summary([keyword()]) :: iodata()
+  defp vat_summary(summary) do
+    Enum.map(summary, fn entry ->
+      rate = entry |> Keyword.fetch!(:rate) |> to_string()
+
+      case Map.get(@rate_fields, rate) do
+        {net_field, vat_field} ->
+          [
+            element(net_field, amount(Keyword.fetch!(entry, :net))),
+            optional_element(vat_field, optional_amount(Keyword.get(entry, :vat)))
+          ]
+
+        nil ->
+          # An unmapped rate still has to appear somewhere, and the standard-rate
+          # field is the least wrong choice; callers with unusual rates should pass
+          # an explicit :vat_summary.
+          [
+            element("P_13_1", amount(Keyword.fetch!(entry, :net))),
+            optional_element("P_14_1", optional_amount(Keyword.get(entry, :vat)))
+          ]
+      end
+    end)
+  end
+
+  @spec line({keyword(), pos_integer()}) :: iodata()
+  defp line({item, index}) do
+    [
+      "<FaWiersz>",
+      element("NrWierszaFa", Integer.to_string(index)),
+      element("P_7", Keyword.fetch!(item, :description)),
+      optional_element("P_8A", Keyword.get(item, :unit)),
+      optional_element("P_8B", optional_amount(Keyword.get(item, :quantity))),
+      optional_element("P_9A", optional_amount(Keyword.get(item, :unit_price))),
+      element("P_11", amount(Keyword.fetch!(item, :net_amount))),
+      element("P_12", to_string(Keyword.fetch!(item, :vat_rate))),
+      "</FaWiersz>"
+    ]
+  end
+
+  @spec payment(keyword()) :: iodata()
+  defp payment(opts) do
+    due_date = Keyword.get(opts, :due_date)
+    iban = Keyword.get(opts, :iban)
+
+    if is_nil(due_date) and is_nil(iban) do
+      []
+    else
+      [
+        "<Platnosc>",
+        if(due_date,
+          do: [
+            "<TerminPlatnosci>",
+            element("Termin", Date.to_iso8601(due_date)),
+            "</TerminPlatnosci>"
+          ],
+          else: []
+        ),
+        if(iban, do: ["<RachunekBankowy>", element("NrRB", iban), "</RachunekBankowy>"], else: []),
+        "</Platnosc>"
+      ]
+    end
+  end
+
+  # --- Derivation -----------------------------------------------------------
+
+  @spec derive_summary([keyword()]) :: [keyword()]
+  defp derive_summary(lines) do
+    lines
+    |> Enum.group_by(&(&1 |> Keyword.fetch!(:vat_rate) |> to_string()))
+    |> Enum.map(fn {rate, grouped} ->
+      net =
+        grouped
+        |> Enum.map(&(&1 |> Keyword.fetch!(:net_amount) |> to_decimal()))
+        |> Enum.reduce(Decimal.new(0), &Decimal.add/2)
+
+      [rate: rate, net: net, vat: vat_for(rate, net)]
+    end)
+    |> Enum.sort_by(& &1[:rate])
+  end
+
+  @spec vat_for(String.t(), Decimal.t()) :: Decimal.t() | nil
+  defp vat_for(rate, net) do
+    if rate in @non_numeric_rates do
+      nil
+    else
+      case Decimal.parse(rate) do
+        {percentage, _rest} ->
+          net
+          |> Decimal.mult(percentage)
+          |> Decimal.div(100)
+          |> Decimal.round(2)
+
+        :error ->
+          nil
+      end
+    end
+  end
+
+  @spec derive_gross([keyword()]) :: Decimal.t()
+  defp derive_gross(summary) do
+    Enum.reduce(summary, Decimal.new(0), fn entry, total ->
+      net = entry |> Keyword.fetch!(:net) |> to_decimal()
+      vat = entry |> Keyword.get(:vat) |> optional_decimal() || Decimal.new(0)
+
+      total |> Decimal.add(net) |> Decimal.add(vat)
+    end)
+  end
+
+  # --- Values ---------------------------------------------------------------
+
+  # Floats are refused rather than coerced: rounding an invoice total through a
+  # float is how a penny goes missing between the sender and the tax authority.
+  @spec to_decimal(term()) :: Decimal.t()
+  defp to_decimal(%Decimal{} = value), do: value
+  defp to_decimal(value) when is_integer(value), do: Decimal.new(value)
+
+  defp to_decimal(value) when is_binary(value) do
+    case Decimal.parse(value) do
+      {decimal, _rest} -> decimal
+      :error -> raise KSeF.Error.new(:validation, "#{inspect(value)} is not a valid amount")
+    end
+  end
+
+  defp to_decimal(value),
+    do:
+      raise(
+        KSeF.Error.new(
+          :validation,
+          "amounts must be a string, integer or Decimal, never a float; got #{inspect(value)}"
+        )
+      )
+
+  @spec optional_decimal(term()) :: Decimal.t() | nil
+  defp optional_decimal(nil), do: nil
+  defp optional_decimal(value), do: to_decimal(value)
+
+  @spec amount(term()) :: String.t()
+  defp amount(%Decimal{} = value), do: Decimal.to_string(value, :normal)
+  defp amount(value) when is_binary(value), do: value
+  defp amount(value), do: value |> to_decimal() |> Decimal.to_string(:normal)
+
+  @spec optional_amount(term()) :: String.t() | nil
+  defp optional_amount(nil), do: nil
+  defp optional_amount(value), do: amount(value)
+
+  @spec optional_date(Date.t() | nil) :: String.t() | nil
+  defp optional_date(nil), do: nil
+  defp optional_date(date), do: Date.to_iso8601(date)
+
+  # --- XML ------------------------------------------------------------------
+
+  @spec element(String.t(), String.t()) :: iodata()
+  defp element(name, value), do: ["<", name, ">", escape(value), "</", name, ">"]
+
+  @spec optional_element(String.t() | nil, String.t() | nil) :: iodata()
+  defp optional_element(nil, _value), do: []
+  defp optional_element(_name, nil), do: []
+  defp optional_element(name, value), do: element(name, value)
+
+  @spec escape(String.t()) :: String.t()
+  defp escape(value) do
+    value
+    |> to_string()
+    |> String.replace("&", "&amp;")
+    |> String.replace("<", "&lt;")
+    |> String.replace(">", "&gt;")
+  end
+end

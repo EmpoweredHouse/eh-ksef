@@ -1,0 +1,193 @@
+defmodule KSeF.Invoice.BuilderTest do
+  use ExUnit.Case, async: true
+
+  doctest KSeF.Invoice.Builder
+  doctest KSeF.UPO
+
+  alias KSeF.Invoice.{Builder, Parser}
+
+  @minimal [
+    number: "FV/2026/09/001",
+    issue_date: ~D[2026-09-01],
+    seller: [nip: "5265877635", name: "Acme sp. z o.o."],
+    buyer: [nip: "1234567890", name: "Klient S.A."],
+    lines: [[description: "Usługa", net_amount: "1000.00", vat_rate: "23"]]
+  ]
+
+  describe "build/1" do
+    test "produces a document the parser reads back" do
+      # The strongest check available without KSeF: the two halves agree.
+      assert {:ok, xml} = Builder.build(@minimal)
+      assert {:ok, invoice} = Parser.parse(xml)
+
+      assert invoice.number == "FV/2026/09/001"
+      assert invoice.issue_date == ~D[2026-09-01]
+      assert invoice.schema == :fa3
+      assert invoice.seller.nip == "5265877635"
+      assert invoice.buyer.name == "Klient S.A."
+      assert Decimal.equal?(invoice.net_amount, Decimal.new("1000.00"))
+      assert Decimal.equal?(invoice.gross_amount, Decimal.new("1230.00"))
+    end
+
+    test "derives the VAT summary and gross total from the lines" do
+      assert {:ok, xml} =
+               Builder.build(
+                 Keyword.put(@minimal, :lines, [
+                   [description: "A", net_amount: "1000.00", vat_rate: "23"],
+                   [description: "B", net_amount: "500.00", vat_rate: "8"]
+                 ])
+               )
+
+      assert xml =~ "<P_13_1>1000.00</P_13_1>"
+      assert xml =~ "<P_14_1>230.00</P_14_1>"
+      assert xml =~ "<P_13_2>500.00</P_13_2>"
+      assert xml =~ "<P_14_2>40.00</P_14_2>"
+      # 1000 + 230 + 500 + 40
+      assert xml =~ "<P_15>1770.00</P_15>"
+    end
+
+    test "sums several lines at the same rate into one summary entry" do
+      assert {:ok, xml} =
+               Builder.build(
+                 Keyword.put(@minimal, :lines, [
+                   [description: "A", net_amount: "100.00", vat_rate: "23"],
+                   [description: "B", net_amount: "200.00", vat_rate: "23"]
+                 ])
+               )
+
+      assert xml =~ "<P_13_1>300.00</P_13_1>"
+      refute xml =~ "<P_13_1>100.00</P_13_1>"
+    end
+
+    test "treats non-numeric rates as having no VAT, not zero VAT" do
+      # "zw" (exempt), "np" (not subject) and "oo" (reverse charge) are outside
+      # the rate system; emitting a VAT amount for them would be wrong.
+      assert {:ok, xml} =
+               Builder.build(
+                 Keyword.put(@minimal, :lines, [
+                   [description: "Exempt", net_amount: "1000.00", vat_rate: "zw"]
+                 ])
+               )
+
+      assert xml =~ "<P_13_7>1000.00</P_13_7>"
+      refute xml =~ "<P_14_"
+      assert xml =~ "<P_15>1000.00</P_15>"
+    end
+
+    test "numbers line items in order" do
+      assert {:ok, xml} =
+               Builder.build(
+                 Keyword.put(@minimal, :lines, [
+                   [description: "A", net_amount: "1.00", vat_rate: "23"],
+                   [description: "B", net_amount: "2.00", vat_rate: "23"],
+                   [description: "C", net_amount: "3.00", vat_rate: "23"]
+                 ])
+               )
+
+      assert {:ok, invoice} = Parser.parse(xml)
+      assert Enum.map(invoice.lines, & &1.number) == [1, 2, 3]
+      assert Enum.map(invoice.lines, & &1.description) == ["A", "B", "C"]
+    end
+
+    test "includes addresses, payment terms and the order number" do
+      opts =
+        @minimal
+        |> Keyword.put(:seller,
+          nip: "5265877635",
+          name: "Acme",
+          address: [country: "PL", line1: "ul. Prosta 51", line2: "00-838 Warszawa"]
+        )
+        |> Keyword.merge(
+          due_date: ~D[2026-09-15],
+          iban: "PL61109010140000071219812874",
+          order_number: "PO-2026-4471"
+        )
+
+      assert {:ok, xml} = Builder.build(opts)
+      assert {:ok, invoice} = Parser.parse(xml)
+
+      assert invoice.seller.address.city == "Warszawa"
+      assert invoice.payment.due_date == ~D[2026-09-15]
+      assert invoice.payment.iban == "PL61109010140000071219812874"
+      assert invoice.purchase_order == "PO-2026-4471"
+    end
+
+    test "omits the payment block entirely when there is nothing to say" do
+      assert {:ok, xml} = Builder.build(@minimal)
+      refute xml =~ "<Platnosc>"
+    end
+
+    test "escapes XML metacharacters in names" do
+      opts = Keyword.put(@minimal, :buyer, nip: "1234567890", name: "Smith & Sons <Ltd>")
+
+      assert {:ok, xml} = Builder.build(opts)
+      assert xml =~ "Smith &amp; Sons &lt;Ltd&gt;"
+
+      assert {:ok, invoice} = Parser.parse(xml)
+      assert invoice.buyer.name == "Smith & Sons <Ltd>"
+    end
+
+    test "handles Polish characters" do
+      opts = Keyword.put(@minimal, :buyer, nip: "1234567890", name: "Żółć spółka z o.o.")
+
+      assert {:ok, xml} = Builder.build(opts)
+      assert {:ok, invoice} = Parser.parse(xml)
+      assert invoice.buyer.name == "Żółć spółka z o.o."
+    end
+
+    test "accepts Decimal amounts" do
+      opts =
+        Keyword.put(@minimal, :lines, [
+          [description: "A", net_amount: Decimal.new("1234.56"), vat_rate: "23"]
+        ])
+
+      assert {:ok, xml} = Builder.build(opts)
+      assert xml =~ "<P_11>1234.56</P_11>"
+    end
+
+    test "refuses float amounts rather than rounding them" do
+      # Rounding an invoice total through a float is how a penny goes missing.
+      opts =
+        Keyword.put(@minimal, :lines, [[description: "A", net_amount: 1234.56, vat_rate: "23"]])
+
+      assert {:error, %KSeF.Error{kind: :validation}} = Builder.build(opts)
+    end
+
+    test "honours an explicit VAT summary and gross total" do
+      opts =
+        @minimal
+        |> Keyword.put(:vat_summary, [[rate: "23", net: "1000.00", vat: "230.00"]])
+        |> Keyword.put(:gross_amount, "1230.00")
+
+      assert {:ok, xml} = Builder.build(opts)
+      assert xml =~ "<P_15>1230.00</P_15>"
+    end
+  end
+
+  describe "option validation" do
+    test "requires the fields KSeF requires" do
+      for missing <- [:number, :issue_date, :seller, :buyer, :lines] do
+        assert {:error, %KSeF.Error{kind: :validation}} =
+                 Builder.build(Keyword.delete(@minimal, missing))
+      end
+    end
+
+    test "requires a description, net amount and rate on every line" do
+      for missing <- [:description, :net_amount, :vat_rate] do
+        line = Keyword.delete([description: "A", net_amount: "1.00", vat_rate: "23"], missing)
+
+        assert {:error, %KSeF.Error{kind: :validation}} =
+                 Builder.build(Keyword.put(@minimal, :lines, [line]))
+      end
+    end
+
+    test "rejects unknown options rather than ignoring them" do
+      assert {:error, %KSeF.Error{kind: :validation}} =
+               Builder.build(Keyword.put(@minimal, :totl, "1230.00"))
+    end
+
+    test "build!/1 raises" do
+      assert_raise KSeF.Error, fn -> Builder.build!([]) end
+    end
+  end
+end

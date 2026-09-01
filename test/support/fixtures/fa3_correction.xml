@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Faktura xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/">
+  <Naglowek>
+    <KodFormularza kodSystemowy="FA (3)" wersjaSchemy="1-0E">FA</KodFormularza>
+  </Naglowek>
+  <Podmiot1>
+    <DaneIdentyfikacyjne>
+      <NIP>5265877635</NIP>
+      <Nazwa>Acme sp. z o.o.</Nazwa>
+    </DaneIdentyfikacyjne>
+  </Podmiot1>
+  <Podmiot2>
+    <DaneIdentyfikacyjne>
+      <NIP>1234567890</NIP>
+      <ImiePierwsze>Jan</ImiePierwsze>
+      <Nazwisko>Kowalski</Nazwisko>
+    </DaneIdentyfikacyjne>
+  </Podmiot2>
+  <Fa>
+    <KodWaluty>EUR</KodWaluty>
+    <P_1>2026-09-10</P_1>
+    <P_2>KOR/2026/09/001</P_2>
+    <P_13_1>-200.00</P_13_1>
+    <P_15>-246.00</P_15>
+    <RodzajFaktury>KOR</RodzajFaktury>
+    <TypKorekty>2</TypKorekty>
+    <PrzyczynaKorekty>Zwrot towaru</PrzyczynaKorekty>
+    <DaneFaKorygowanej>
+      <NrFaKorygowanej>FV/2026/09/001</NrFaKorygowanej>
+      <NrKSeFFaKorygowanej>5265877635-20260901-01ABCDEF1234-7A</NrKSeFFaKorygowanej>
+      <DataFaKorygowanej>2026-09-01</DataFaKorygowanej>
+    </DaneFaKorygowanej>
+  </Fa>
+</Faktura>
