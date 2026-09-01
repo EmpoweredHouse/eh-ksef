@@ -68,12 +68,25 @@ defmodule KSeF.DocsTest do
     {:ok, modules} = :application.get_key(:ksef, :modules)
 
     Enum.filter(modules, fn module ->
-      Code.ensure_loaded?(module) and not test_support?(module)
+      Code.ensure_loaded?(module) and not exempt_module?(module)
     end)
   end
 
-  # test/support is compiled into the app in :test, but it is not public API.
-  defp test_support?(module), do: module in [KSeF.Case]
+  # Three kinds of module are legitimately outside the public API:
+  #
+  #   * test/support, which is compiled into the app under MIX_ENV=test;
+  #   * protocol implementations, whose contract is documented on the protocol;
+  #   * anything marked `@moduledoc false`, an explicit and reviewable
+  #     declaration that a module is internal.
+  defp exempt_module?(module) do
+    module in [KSeF.Case] or protocol_impl?(module) or moduledoc_hidden?(module)
+  end
+
+  defp protocol_impl?(module), do: function_exported?(module, :__impl__, 1)
+
+  defp moduledoc_hidden?(module) do
+    match?({:docs_v1, _anno, _lang, _format, :hidden, _meta, _docs}, Code.fetch_docs(module))
+  end
 
   defp has_moduledoc?(module) do
     match?(
