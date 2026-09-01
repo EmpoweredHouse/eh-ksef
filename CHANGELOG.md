@@ -24,3 +24,9 @@ All notable changes to this project are documented here. The format follows
 - `KSeF.KeyStore` behaviour with `KSeF.KeyStore.API` (fetches and caches Ministry
   of Finance certificates, handles key rotation) and `KSeF.KeyStore.Static` (for
   tests and pinned deployments).
+- `KSeF.Signer` behaviour and `KSeF.Signer.XmlDSig` — a pure-Elixir enveloped
+  XAdES-BES signer supporting RSA (PKCS#1 v1.5 and PSS) and ECDSA on P-256, P-384
+  and P-521, with no external binaries. Verified against `xmlsec1`.
+- `KSeF.Signer.Canonicalizer` — Exclusive C14N, correcting `xmerl_c14n`'s handling
+  of inherited default namespaces.
+- `KSeF.X509.DN` — RFC 4514 distinguished-name formatting for `ds:X509IssuerName`.
