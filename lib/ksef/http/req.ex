@@ -1,0 +1,167 @@
+defmodule KSeF.HTTP.Req do
+  @moduledoc """
+  The default `KSeF.HTTP` transport, built on [Req](https://hexdocs.pm/req).
+
+  Behaviour worth knowing about:
+
+    * **`X-Error-Format: problem-details` is sent on every request.** KSeF then
+      answers errors as RFC 7807 `application/problem+json` instead of its legacy
+      envelope, which gives `KSeF.Error` one predictable shape to parse.
+    * **Retries respect idempotency.** Retryable failures are retried up to
+      `config.max_retries` — but only when `request.idempotent?` is true. Authentication,
+      `POST /auth/token/redeem` and `POST /auth/token/refresh` are never retried, because
+      each consumes single-use state and a retry can destroy a session you already hold.
+    * **429 uses `retry-after`.** When KSeF sends the header, its value is used as the
+      backoff instead of the configured `:retry_delay`.
+    * **Non-JSON bodies stay binary.** Invoice XML, UPO XML and encrypted ZIP parts are
+      returned untouched; only `application/json` and `application/problem+json` are decoded.
+
+  ## Testing
+
+  Everything in `config.http_options` is merged into the `Req` request, so a test can
+  intercept every call without a network:
+
+      config = KSeF.Config.new(environment: :test, http_options: [plug: {Req.Test, KSeF}])
+
+      Req.Test.stub(KSeF, fn conn ->
+        Req.Test.json(conn, %{"challenge" => "20260901-CR-...", "timestampMs" => 1_756_704_000_000})
+      end)
+
+  See `guides/testing.md`.
+  """
+
+  @behaviour KSeF.HTTP
+
+  alias KSeF.HTTP.{Request, Response}
+
+  @doc """
+  Performs the request with `Req`, returning a `KSeF.HTTP.Response` for any
+  completed exchange and a `KSeF.Error` only when no response was produced.
+
+  ## Examples
+
+      iex> Req.Test.stub(KSeF, fn conn -> Req.Test.json(conn, %{"ok" => true}) end)
+      iex> config = KSeF.Config.new(environment: :test, http_options: [plug: {Req.Test, KSeF}])
+      iex> {:ok, response} = KSeF.HTTP.Req.request(KSeF.HTTP.Request.get("/limits/context"), config)
+      iex> {response.status, response.body}
+      {200, %{"ok" => true}}
+  """
+  @impl true
+  @spec request(Request.t(), KSeF.Config.t()) :: {:ok, Response.t()} | {:error, KSeF.Error.t()}
+  def request(%Request{} = request, %KSeF.Config{} = config) do
+    request
+    |> req_options(config)
+    |> Req.request()
+    |> case do
+      {:ok, %Req.Response{} = response} ->
+        {:ok,
+         %Response{
+           status: response.status,
+           body: response.body,
+           headers: normalize_headers(response.headers)
+         }}
+
+      {:error, reason} ->
+        {:error, KSeF.Error.from_transport(reason)}
+    end
+  end
+
+  @spec req_options(Request.t(), KSeF.Config.t()) :: keyword()
+  defp req_options(%Request{} = request, %KSeF.Config{} = config) do
+    base = [
+      method: request.method,
+      url: Request.url(request, config),
+      headers: headers(request, config),
+      receive_timeout: config.receive_timeout,
+      decode_body: true
+    ]
+
+    base
+    |> maybe_put(:params, params(request.query))
+    |> Keyword.merge(body_options(request.body))
+    |> Keyword.merge(retry_options(request, config))
+    |> Keyword.merge(config.http_options)
+  end
+
+  @spec headers(Request.t(), KSeF.Config.t()) :: [{String.t(), String.t()}]
+  defp headers(%Request{} = request, %KSeF.Config{} = config) do
+    auth =
+      case request.auth do
+        {:bearer, token} -> [{"authorization", "Bearer " <> token}]
+        nil -> []
+      end
+
+    [
+      {"accept", "application/json"},
+      {"user-agent", config.user_agent},
+      # Opt into RFC 7807 error bodies; see KSeF.Error.
+      {"x-error-format", "problem-details"}
+    ] ++ auth ++ request.headers
+  end
+
+  @spec body_options(Request.body()) :: keyword()
+  defp body_options(nil), do: []
+  defp body_options({:json, payload}), do: [json: payload]
+
+  defp body_options({:xml, payload}),
+    do: [body: payload, headers: [{"content-type", "application/xml"}]]
+
+  defp body_options({:binary, payload, content_type}),
+    do: [body: payload, headers: [{"content-type", content_type}]]
+
+  # Retries are only ever applied to idempotent requests. `retry: :transient` covers
+  # connection errors and 5xx; the custom function adds 429 with `retry-after` backoff.
+  @spec retry_options(Request.t(), KSeF.Config.t()) :: keyword()
+  defp retry_options(%Request{idempotent?: false}, _config), do: [retry: false]
+
+  defp retry_options(%Request{}, %KSeF.Config{} = config) do
+    [
+      retry: &retry?/2,
+      max_retries: config.max_retries,
+      retry_delay: fn attempt -> config.retry_delay * 2 ** attempt end
+    ]
+  end
+
+  @spec retry?(Req.Request.t(), Req.Response.t() | Exception.t()) ::
+          boolean() | {:delay, non_neg_integer()}
+  defp retry?(_request, %Req.Response{status: 429} = response) do
+    case retry_after_ms(response) do
+      nil -> true
+      delay -> {:delay, delay}
+    end
+  end
+
+  defp retry?(_request, %Req.Response{status: status}), do: status >= 500
+  defp retry?(_request, %Req.TransportError{}), do: true
+  defp retry?(_request, %{__exception__: true}), do: false
+
+  @spec retry_after_ms(Req.Response.t()) :: non_neg_integer() | nil
+  defp retry_after_ms(response) do
+    with [value | _rest] <- Req.Response.get_header(response, "retry-after"),
+         {seconds, _rest} <- Integer.parse(value),
+         true <- seconds >= 0 do
+      seconds * 1_000
+    else
+      _ -> nil
+    end
+  end
+
+  @spec params(keyword()) :: keyword() | nil
+  defp params([]), do: nil
+  defp params(query), do: query
+
+  @spec maybe_put(keyword(), atom(), term()) :: keyword()
+  defp maybe_put(opts, _key, nil), do: opts
+  defp maybe_put(opts, key, value), do: Keyword.put(opts, key, value)
+
+  @spec normalize_headers(map() | list()) :: [{String.t(), String.t()}]
+  defp normalize_headers(headers) when is_map(headers) do
+    Enum.flat_map(headers, fn {name, values} ->
+      Enum.map(List.wrap(values), &{String.downcase(name), to_string(&1)})
+    end)
+  end
+
+  defp normalize_headers(headers) when is_list(headers) do
+    Enum.map(headers, fn {name, value} -> {String.downcase(name), to_string(value)} end)
+  end
+end

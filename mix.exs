@@ -1,0 +1,141 @@
+defmodule KSeF.MixProject do
+  use Mix.Project
+
+  @version "0.1.0"
+  @source_url "https://github.com/appunite/ksef"
+
+  def project do
+    [
+      app: :ksef,
+      version: @version,
+      elixir: "~> 1.15",
+      elixirc_paths: elixirc_paths(Mix.env()),
+      elixirc_options: [warnings_as_errors: true],
+      start_permanent: Mix.env() == :prod,
+      deps: deps(),
+      aliases: aliases(),
+      test_coverage: [summary: [threshold: 85]],
+      dialyzer: dialyzer(),
+      name: "KSeF",
+      description: description(),
+      package: package(),
+      docs: docs(),
+      source_url: @source_url
+    ]
+  end
+
+  def application do
+    [
+      extra_applications: [:logger, :public_key, :crypto, :xmerl, :inets],
+      mod: {KSeF.Application, []}
+    ]
+  end
+
+  def cli do
+    [preferred_envs: ["test.integration": :test, coveralls: :test]]
+  end
+
+  defp elixirc_paths(:test), do: ["lib", "test/support"]
+  defp elixirc_paths(_), do: ["lib"]
+
+  defp deps do
+    [
+      # --- HTTP transport -------------------------------------------------
+      {:req, "~> 0.5"},
+      {:castore, "~> 1.0"},
+
+      # --- Crypto / PKI ---------------------------------------------------
+      # CSR (PKCS#10) generation, key generation, certificate + DN handling.
+      {:x509, "~> 0.9"},
+      # Exclusive XML canonicalization (C14N) for XAdES signatures.
+      {:xmerl_c14n, "~> 0.2"},
+      # Reading `accessToken` JWT claims (never for verification).
+      {:jose, "~> 1.11"},
+
+      # --- Data handling --------------------------------------------------
+      {:sweet_xml, "~> 0.7"},
+      {:zstream, "~> 0.6"},
+      {:decimal, "~> 2.0"},
+      {:nimble_options, "~> 1.1"},
+      {:telemetry, "~> 1.2"},
+      {:jason, "~> 1.4", optional: true},
+
+      # --- Optional: headless HTTP service --------------------------------
+      {:plug, "~> 1.16", optional: true},
+      {:bandit, "~> 1.5", optional: true},
+
+      # --- Dev / test -----------------------------------------------------
+      {:mox, "~> 1.2", only: :test},
+      {:stream_data, "~> 1.1", only: [:dev, :test]},
+      {:ex_doc, "~> 0.34", only: :dev, runtime: false},
+      {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false}
+    ]
+  end
+
+  defp dialyzer do
+    [
+      plt_local_path: "priv/plts",
+      plt_core_path: "priv/plts",
+      plt_add_apps: [:mix, :ex_unit, :plug, :bandit],
+      flags: [:error_handling, :extra_return, :missing_return, :unmatched_returns]
+    ]
+  end
+
+  defp description do
+    "Client for the Polish National e-Invoicing System (KSeF) API v2 — " <>
+      "authentication, certificate management, and fetching and sending invoices."
+  end
+
+  defp package do
+    [
+      licenses: ["MIT"],
+      links: %{
+        "GitHub" => @source_url,
+        "Changelog" => "#{@source_url}/blob/main/CHANGELOG.md",
+        "KSeF API docs" => "https://api.ksef.mf.gov.pl/docs/v2/index.html"
+      },
+      files: ~w(lib priv .formatter.exs mix.exs README.md CHANGELOG.md LICENSE guides)
+    ]
+  end
+
+  defp docs do
+    [
+      main: "readme",
+      source_ref: "v#{@version}",
+      extras: [
+        "README.md",
+        "CHANGELOG.md",
+        "guides/authentication.md",
+        "guides/certificates.md",
+        "guides/fetching-invoices.md",
+        "guides/sending-invoices.md",
+        "guides/testing.md"
+      ],
+      groups_for_extras: [Guides: ~r"guides/"],
+      groups_for_modules: [
+        Core: [KSeF, KSeF.Config, KSeF.Error, KSeF.Limits, KSeF.Types, KSeF.Telemetry],
+        Authentication: ~r"^KSeF\.(Auth|Session|Credential|TokenStore)",
+        Certificates: ~r"^KSeF\.Certificates",
+        Invoices: ~r"^KSeF\.(Invoice|Invoices)",
+        "Sending sessions": ~r"^KSeF\.(Sessions|UPO)",
+        "Crypto & signing": ~r"^KSeF\.(Crypto|Signer|KeyStore|PKCS12)",
+        Transport: ~r"^KSeF\.(HTTP|RateLimiter)",
+        "Headless server": ~r"^KSeF\.Server"
+      ]
+    ]
+  end
+
+  defp aliases do
+    [
+      "test.integration": ["test --include integration"],
+      precommit: [
+        "compile --warnings-as-errors",
+        "deps.unlock --check-unused",
+        "format --check-formatted",
+        "credo --strict",
+        "test"
+      ]
+    ]
+  end
+end
