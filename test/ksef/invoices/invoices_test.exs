@@ -93,6 +93,20 @@ defmodule KSeF.InvoicesTest do
       _ = ctx
     end
 
+    test "rejects an unknown invoice type before making a request", ctx do
+      # Typed as a plain atom, an unknown type slipped through validation and blew
+      # up with a KeyError while the request body was being built.
+      assert {:error, %NimbleOptions.ValidationError{} = error} =
+               KSeF.Invoices.Query.new_safe(
+                 subject_type: :subject1,
+                 date_from: ~U[2026-08-01 00:00:00Z],
+                 invoice_types: [:vat, :credit_note]
+               )
+
+      assert Exception.message(error) =~ "invoice_types"
+      _ = ctx
+    end
+
     test "rejects a page size above the cap before making a request", ctx do
       # KSeF caps pageSize at 100; sending more is rejected remotely, which costs
       # a request and returns a Polish error message.

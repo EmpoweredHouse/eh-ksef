@@ -16,7 +16,7 @@ defmodule KSeF.KeyStore.APITest do
       "publicKeyId" => certificate.public_key_id,
       "validFrom" => Keyword.get(opts, :valid_from, "2025-01-01T00:00:00+00:00"),
       "validTo" => Keyword.get(opts, :valid_to, "2099-01-01T00:00:00+00:00"),
-      "usage" => [usage]
+      "usage" => List.wrap(usage)
     }
   end
 
@@ -50,6 +50,33 @@ defmodule KSeF.KeyStore.APITest do
 
       assert {:ok, found} = KSeF.KeyStore.fetch(config, :ksef_token_encryption)
       assert found.public_key_id == token.public_key_id
+    end
+
+    test "caches every certificate for a usage, not just those with identical lists",
+         %{config: config} do
+      # Overlapping usage lists share a cache key. Grouping by the whole list wrote
+      # both groups to that key and the last write won, dropping a valid certificate.
+      shared = Static.self_signed!(:symmetric_key_encryption)
+      both = Static.self_signed!(:symmetric_key_encryption)
+
+      stub_json([
+        entry(shared, "SymmetricKeyEncryption", valid_to: "2099-01-01T00:00:00+00:00"),
+        entry(both, ["SymmetricKeyEncryption", "KsefTokenEncryption"],
+          valid_to: "2098-01-01T00:00:00+00:00"
+        )
+      ])
+
+      # The one valid furthest into the future, which is the documented rule.
+      assert {:ok, fresh} = KSeF.KeyStore.fetch(config, :symmetric_key_encryption)
+      assert fresh.public_key_id == shared.public_key_id
+
+      # And again from the cache, which must hold both certificates for the usage.
+      assert {:ok, cached} = KSeF.KeyStore.fetch(config, :symmetric_key_encryption)
+      assert cached.public_key_id == shared.public_key_id
+
+      # The cache still answers for the usage only the other certificate carries.
+      assert {:ok, token} = KSeF.KeyStore.fetch(config, :ksef_token_encryption)
+      assert token.public_key_id == both.public_key_id
     end
 
     test "caches, so a second fetch makes no request", %{config: config} do

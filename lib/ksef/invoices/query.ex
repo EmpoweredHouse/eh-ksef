@@ -145,7 +145,7 @@ defmodule KSeF.Invoices.Query do
     self_invoicing: [type: :boolean, doc: "Restrict to (or exclude) self-invoicing."],
     form_type: [type: {:in, [:fa, :pef, :fa_rr]}, doc: "Document family."],
     invoice_types: [
-      type: {:list, :atom},
+      type: {:list, {:in, Map.keys(@invoice_types)}},
       doc:
         "Document types, e.g. `[:vat, :correction]`. See the module documentation for the " <>
           "full list."

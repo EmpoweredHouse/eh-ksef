@@ -23,8 +23,10 @@ if Code.ensure_loaded?(Plug.Router) do
     | `GET` | `/v1/certificates` | `KSeF.Certificates.query/3` | `POST /certificates/query` |
     | `GET` | `/v1/certificates/limits` | `KSeF.Certificates.limits/2` | `GET /certificates/limits` |
 
-    `/healthz` is unauthenticated so a load balancer can reach it. Everything else
-    requires `Authorization: Bearer <api_key>`.
+    `/healthz` and `/openapi.json` are unauthenticated so a load balancer can probe the
+    service and a client can generate stubs. Everything else requires
+    `Authorization: Bearer <api_key>`, and `KSeF.Server.Endpoint` refuses to start
+    without one.
     """
 
     use Plug.Router
@@ -193,8 +195,16 @@ if Code.ensure_loaded?(Plug.Router) do
 
     def authenticate(conn, _opts) do
       case {conn.assigns[:api_key], bearer_token(conn)} do
+        # The service holds a live KSeF session; a deployment that forgot the key
+        # must not silently serve every route unauthenticated. `KSeF.Server.Endpoint`
+        # refuses to start without one, so this is the last line of defence.
         {nil, _presented} ->
           conn
+          |> send_problem(
+            KSeF.Error.new(:server_error, "the service is misconfigured: no API key is set"),
+            500
+          )
+          |> halt()
 
         {expected, presented} when is_binary(presented) ->
           # Constant time, so a wrong key cannot be discovered a byte at a time.
@@ -305,9 +315,17 @@ if Code.ensure_loaded?(Plug.Router) do
     @spec integer_param(map(), String.t(), integer()) :: integer()
     defp integer_param(params, key, default) do
       case Map.get(params, key) do
-        value when is_integer(value) -> value
-        value when is_binary(value) -> String.to_integer(value)
-        _absent -> default
+        value when is_integer(value) ->
+          value
+
+        value when is_binary(value) ->
+          case Integer.parse(value) do
+            {integer, ""} -> integer
+            _invalid -> default
+          end
+
+        _absent ->
+          default
       end
     end
 

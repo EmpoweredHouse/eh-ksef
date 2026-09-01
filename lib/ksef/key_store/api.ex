@@ -103,10 +103,16 @@ defmodule KSeF.KeyStore.API do
     with {:ok, certificates} <- list(config) do
       ensure_table()
 
+      # Indexed by usage, not by the usage list: two certificates whose lists
+      # overlap without being equal share an ETS key, and the table is a `:set`,
+      # so grouping by the list drops one of them from the cache.
       certificates
-      |> Enum.group_by(& &1.usages)
-      |> Enum.each(fn {usages, group} ->
-        Enum.each(usages, &:ets.insert(@table, {{environment, &1}, group}))
+      |> Enum.flat_map(fn certificate ->
+        Enum.map(certificate.usages, &{&1, certificate})
+      end)
+      |> Enum.group_by(fn {usage, _certificate} -> usage end, fn {_usage, cert} -> cert end)
+      |> Enum.each(fn {cached_usage, group} ->
+        :ets.insert(@table, {{environment, cached_usage}, group})
       end)
 
       select(certificates, usage)

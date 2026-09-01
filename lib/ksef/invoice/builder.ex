@@ -80,20 +80,119 @@ defmodule KSeF.Invoice.Builder do
     address: [type: :keyword_list, keys: @address_schema, doc: "Postal address."]
   ]
 
+  # Per the FA(3) schema, `Podmiot1` requires `DaneIdentyfikacyjne` *and* `Adres`;
+  # omitting the address yields XML that passes every local check and is then
+  # rejected by KSeF with status 450, "Błąd weryfikacji semantyki dokumentu
+  # faktury".
+  @seller_schema Keyword.update!(@party_schema, :address, fn address ->
+                   Keyword.merge(address,
+                     required: true,
+                     doc: "Postal address. Required: FA(3) mandates `Adres` on `Podmiot1`."
+                   )
+                 end)
+
+  # `Podmiot2` is the other way round: its `Adres` is optional (art. 106e ust. 5
+  # pkt 3), but `JST` and `GV` are mandatory flags with no schema default. Both
+  # take "1" for yes and "2" for no, and this builder defaults them to "2" — the
+  # ordinary case — so callers do not have to know they exist.
+  @buyer_schema @party_schema ++
+                  [
+                    jst: [
+                      type: {:in, [1, 2, "1", "2"]},
+                      default: 2,
+                      doc:
+                        "`JST` — `1` if the invoice concerns a subordinate local-government " <>
+                          "unit, `2` otherwise. Required by FA(3)."
+                    ],
+                    vat_group: [
+                      type: {:in, [1, 2, "1", "2"]},
+                      default: 2,
+                      doc:
+                        "`GV` — `1` if the buyer is a VAT-group member, `2` otherwise. " <>
+                          "Required by FA(3)."
+                    ]
+                  ]
+
+  # `Adnotacje` is mandatory in FA(3) and every one of its eight children is
+  # required. They are statutory flags — cash accounting, self-billing, reverse
+  # charge, split payment, exemption, new means of transport, the simplified
+  # triangular procedure, and the margin scheme — where "2" (or the `…N` marker)
+  # means "does not apply". The defaults here describe an ordinary domestic VAT
+  # invoice, so callers who have none of these situations need not think about them.
+  @flag_type {:in, [1, 2, "1", "2"]}
+
+  @annotations_schema [
+    cash_accounting: [
+      type: @flag_type,
+      default: 2,
+      doc: "`P_16` — metoda kasowa. `1` if the cash accounting scheme applies."
+    ],
+    self_billing: [
+      type: @flag_type,
+      default: 2,
+      doc: "`P_17` — samofakturowanie. `1` if the buyer issued this invoice."
+    ],
+    reverse_charge: [
+      type: @flag_type,
+      default: 2,
+      doc: "`P_18` — odwrotne obciążenie."
+    ],
+    split_payment: [
+      type: @flag_type,
+      default: 2,
+      doc: "`P_18A` — mechanizm podzielonej płatności."
+    ],
+    exemption: [
+      type: {:or, [:string, :integer]},
+      doc:
+        "`P_19` — the legal basis for a VAT exemption. Omit it and `P_19N` is " <>
+          "emitted instead, marking that no exemption applies."
+    ],
+    simplified_procedure: [
+      type: @flag_type,
+      default: 2,
+      doc: "`P_23` — procedura uproszczona (transakcja trójstronna)."
+    ],
+    margin_scheme: [
+      type: {:or, [:string, :integer]},
+      doc:
+        "`P_PMarzy` — the margin scheme in use under art. 119 or 120. Omit it and " <>
+          "`P_PMarzyN` is emitted instead."
+    ]
+  ]
+
+  @amount_type {:or, [:string, :integer, {:struct, Decimal}]}
+
+  @vat_summary_schema [
+    rate: [
+      type: {:or, [:string, :integer, {:struct, Decimal}]},
+      required: true,
+      doc: ~S(A percentage, or a code such as `zw`, `np` or `oo`.)
+    ],
+    net: [type: @amount_type, required: true, doc: "Net total for the rate."],
+    vat: [type: @amount_type, doc: "VAT total for the rate. Omitted outside the VAT system."]
+  ]
+
   @schema [
     number: [type: :string, required: true, doc: "`P_2` — the invoice number."],
     issue_date: [type: {:struct, Date}, required: true, doc: "`P_1` — the issue date."],
     sales_date: [type: {:struct, Date}, doc: "`P_6` — the date of supply, if different."],
     currency: [type: :string, default: "PLN", doc: "`KodWaluty` — ISO 4217."],
-    seller: [type: :keyword_list, keys: @party_schema, required: true, doc: "`Podmiot1`."],
-    buyer: [type: :keyword_list, keys: @party_schema, required: true, doc: "`Podmiot2`."],
+    seller: [type: :keyword_list, keys: @seller_schema, required: true, doc: "`Podmiot1`."],
+    buyer: [type: :keyword_list, keys: @buyer_schema, required: true, doc: "`Podmiot2`."],
+    annotations: [
+      type: :keyword_list,
+      keys: @annotations_schema,
+      default: [],
+      doc: "`Adnotacje` — the mandatory statutory flags. See the table above."
+    ],
     lines: [
       type: {:list, {:keyword_list, @line_schema}},
       required: true,
       doc: "Line items, written as `FaWiersz` elements."
     ],
     vat_summary: [
-      type: {:list, :keyword_list},
+      type: {:list, {:keyword_list, @vat_summary_schema}},
       doc:
         ~S(Net and VAT totals per rate, as `[rate: "23", net: "1000.00", vat: "230.00"]`. ) <>
           "Derived from the lines when omitted."
@@ -127,8 +226,8 @@ defmodule KSeF.Invoice.Builder do
       iex> {:ok, xml} = KSeF.Invoice.Builder.build(
       ...>   number: "FV/1",
       ...>   issue_date: ~D[2026-09-01],
-      ...>   seller: [nip: "5265877635", name: "Acme"],
-      ...>   buyer: [nip: "1234567890", name: "Klient"],
+      ...>   seller: [nip: "5265877635", name: "Acme", address: [line1: "ul. Prosta 51"]],
+      ...>   buyer: [nip: "1234567890", name: "Klient", address: [line1: "ul. Długa 1"]],
       ...>   lines: [[description: "Usługa", net_amount: "1000.00", vat_rate: "23"]],
       ...>   created_at: ~U[2026-09-01 10:00:00Z]
       ...> )
@@ -142,8 +241,8 @@ defmodule KSeF.Invoice.Builder do
       iex> {:ok, xml} = KSeF.Invoice.Builder.build(
       ...>   number: "FV/1",
       ...>   issue_date: ~D[2026-09-01],
-      ...>   seller: [nip: "5265877635", name: "Acme"],
-      ...>   buyer: [nip: "1234567890", name: "Klient"],
+      ...>   seller: [nip: "5265877635", name: "Acme", address: [line1: "ul. Prosta 51"]],
+      ...>   buyer: [nip: "1234567890", name: "Klient", address: [line1: "ul. Długa 1"]],
       ...>   lines: [[description: "Usługa", net_amount: "1000.00", vat_rate: "23"]]
       ...> )
       iex> {:ok, invoice} = KSeF.Invoice.Parser.parse(xml)
@@ -165,8 +264,8 @@ defmodule KSeF.Invoice.Builder do
       iex> xml = KSeF.Invoice.Builder.build!(
       ...>   number: "FV/1",
       ...>   issue_date: ~D[2026-09-01],
-      ...>   seller: [name: "Acme"],
-      ...>   buyer: [name: "Klient"],
+      ...>   seller: [name: "Acme", address: [line1: "ul. Prosta 51"]],
+      ...>   buyer: [name: "Klient", address: [line1: "ul. Długa 1"]],
       ...>   lines: [[description: "Usługa", net_amount: "100.00", vat_rate: "23"]]
       ...> )
       iex> xml =~ "<Faktura"
@@ -224,6 +323,7 @@ defmodule KSeF.Invoice.Builder do
       optional_element("P_6", opts |> Keyword.get(:sales_date) |> optional_date()),
       vat_summary(summary),
       element("P_15", amount(gross)),
+      annotations(Keyword.get(opts, :annotations, [])),
       element("RodzajFaktury", "VAT"),
       optional_element("NrZamowienia", Keyword.get(opts, :order_number)),
       Enum.map(Enum.with_index(lines, 1), &line/1),
@@ -232,6 +332,37 @@ defmodule KSeF.Invoice.Builder do
       "</Faktura>"
     ])
   end
+
+  # Order matters: the FA(3) sequence is P_16, P_17, P_18, P_18A, Zwolnienie,
+  # NoweSrodkiTransportu, P_23, PMarzy, and each of the three complex children is
+  # a choice between the positive case and an "N" marker meaning "not applicable".
+  @spec annotations(keyword()) :: [iodata()]
+  defp annotations(opts) do
+    [
+      "<Adnotacje>",
+      element("P_16", flag(opts, :cash_accounting)),
+      element("P_17", flag(opts, :self_billing)),
+      element("P_18", flag(opts, :reverse_charge)),
+      element("P_18A", flag(opts, :split_payment)),
+      choice_block("Zwolnienie", "P_19", "P_19N", Keyword.get(opts, :exemption)),
+      # A new means of transport needs a whole sub-tree of its own; this builder
+      # covers the ordinary case and marks it as not applicable.
+      "<NoweSrodkiTransportu><P_22N>1</P_22N></NoweSrodkiTransportu>",
+      element("P_23", flag(opts, :simplified_procedure)),
+      choice_block("PMarzy", "P_PMarzy", "P_PMarzyN", Keyword.get(opts, :margin_scheme)),
+      "</Adnotacje>"
+    ]
+  end
+
+  @spec flag(keyword(), atom()) :: String.t()
+  defp flag(opts, key), do: opts |> Keyword.get(key, 2) |> to_string()
+
+  @spec choice_block(String.t(), String.t(), String.t(), term()) :: [iodata()]
+  defp choice_block(wrapper, _present, absent, nil),
+    do: ["<", wrapper, ">", "<", absent, ">1</", absent, ">", "</", wrapper, ">"]
+
+  defp choice_block(wrapper, present, _absent, value),
+    do: ["<", wrapper, ">", element(present, to_string(value)), "</", wrapper, ">"]
 
   @spec header(DateTime.t()) :: [iodata()]
   defp header(created_at) do
@@ -259,11 +390,23 @@ defmodule KSeF.Invoice.Builder do
       element("Nazwa", Keyword.fetch!(party, :name)),
       "</DaneIdentyfikacyjne>",
       address(Keyword.get(party, :address)),
+      buyer_flags(element_name, party),
       "</",
       element_name,
       ">"
     ]
   end
+
+  # `JST` and `GV` are mandatory on `Podmiot2` and must not appear on `Podmiot1`.
+  @spec buyer_flags(String.t(), keyword()) :: [iodata()]
+  defp buyer_flags("Podmiot2", party) do
+    [
+      element("JST", to_string(Keyword.get(party, :jst, 2))),
+      element("GV", to_string(Keyword.get(party, :vat_group, 2)))
+    ]
+  end
+
+  defp buyer_flags(_element_name, _party), do: []
 
   @spec address(keyword() | nil) :: [iodata()]
   defp address(nil), do: []
@@ -291,6 +434,10 @@ defmodule KSeF.Invoice.Builder do
     "oo" => {"P_13_10", nil}
   }
 
+  # The order FA(3) declares these elements in. They are an `xs:sequence`, so the
+  # order matters, and sorting the names as strings puts P_13_10 before P_13_2.
+  @field_order ~w[P_13_1 P_13_2 P_13_3 P_13_6_1 P_13_7 P_13_8 P_13_10]
+
   # Entries are grouped by the FA field pair they land in, not by rate, because
   # several rates share a field — 22% and 23% both report through P_13_1/P_14_1.
   # Emitting one element per rate produced two `<P_13_1>` elements, which is not
@@ -299,7 +446,9 @@ defmodule KSeF.Invoice.Builder do
   defp vat_summary(summary) do
     summary
     |> Enum.group_by(&fields_for(&1[:rate]))
-    |> Enum.sort_by(fn {{net_field, _vat_field}, _entries} -> net_field end)
+    |> Enum.sort_by(fn {{net_field, _vat_field}, _entries} ->
+      Enum.find_index(@field_order, &(&1 == net_field)) || length(@field_order)
+    end)
     |> Enum.map(fn {{net_field, vat_field}, entries} ->
       [
         element(net_field, amount(sum_entries(entries, :net))),

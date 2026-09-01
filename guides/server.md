@@ -48,7 +48,9 @@ authenticates callers rather than exposing it directly.
 ## Routes
 
 Every route except `/healthz` and `/openapi.json` requires
-`Authorization: Bearer <api_key>`, compared in constant time.
+`Authorization: Bearer <api_key>`, compared in constant time. The service refuses to
+start without an `:api_key`, so a deployment that forgets one fails loudly instead of
+serving the taxpayer's session to anyone who can reach the port.
 
 | Method | Path | Purpose |
 | --- | --- | --- |

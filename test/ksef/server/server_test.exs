@@ -71,6 +71,17 @@ defmodule KSeF.ServerTest do
       assert conn.status == 401
     end
 
+    test "refuses to serve anything when no API key is configured", %{config: config} do
+      # A deployment that forgets the key must fail, not serve the taxpayer's
+      # session to anyone who can reach the port. `KSeF.Server.Endpoint` refuses to
+      # start without one; this is the last line of defence.
+      opts = Router.init(config: config, api_key: nil)
+      conn = call(conn(:get, "/v1/status"), opts)
+
+      assert conn.status == 500
+      assert %{"title" => "server_error"} = Jason.decode!(conn.resp_body)
+    end
+
     test "accepts the right key", %{opts: opts} do
       conn = conn(:get, "/v1/status") |> authorized() |> call(opts)
 
@@ -106,6 +117,56 @@ defmodule KSeF.ServerTest do
       assert conn.status == 200
       assert %{"invoices" => [invoice], "hasMore" => false} = Jason.decode!(conn.resp_body)
       assert invoice["ksef_number"] == "5265877635-20260901-01ABCDEF1234-7A"
+    end
+
+    test "falls back to the default paging when the value is not a number", %{opts: opts} do
+      # `String.to_integer/1` raised on this, which returned a 500 with no Problem
+      # Details body.
+      stub_with(fn upstream ->
+        assert upstream.query_string == "pageOffset=0&pageSize=100&sortOrder=Asc"
+
+        Req.Test.json(upstream, %{"invoices" => [], "hasMore" => false, "isTruncated" => false})
+      end)
+
+      body =
+        Jason.encode!(%{
+          "subjectType" => "Subject2",
+          "dateRange" => %{"dateType" => "PermanentStorage", "from" => "2026-08-01T00:00:00Z"},
+          "pageSize" => "abc",
+          "pageOffset" => "12x"
+        })
+
+      conn =
+        conn(:post, "/v1/invoices/query", body)
+        |> Conn.put_req_header("content-type", "application/json")
+        |> authorized()
+        |> call(opts)
+
+      assert conn.status == 200
+    end
+
+    test "reads paging given as a numeric string", %{opts: opts} do
+      stub_with(fn upstream ->
+        assert upstream.query_string == "pageOffset=2&pageSize=25&sortOrder=Asc"
+
+        Req.Test.json(upstream, %{"invoices" => [], "hasMore" => false, "isTruncated" => false})
+      end)
+
+      body =
+        Jason.encode!(%{
+          "subjectType" => "Subject2",
+          "dateRange" => %{"dateType" => "PermanentStorage", "from" => "2026-08-01T00:00:00Z"},
+          "pageSize" => "25",
+          "pageOffset" => "2"
+        })
+
+      conn =
+        conn(:post, "/v1/invoices/query", body)
+        |> Conn.put_req_header("content-type", "application/json")
+        |> authorized()
+        |> call(opts)
+
+      assert conn.status == 200
     end
 
     test "returns a 400 for filters KSeF would reject", %{opts: opts} do

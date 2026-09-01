@@ -32,7 +32,13 @@ defmodule Mix.Tasks.Ksef.Server do
   @impl Mix.Task
   @spec run([String.t()]) :: no_return()
   def run(_args) do
-    Application.put_env(:ksef, KSeF.Server, options())
+    opts = options()
+
+    unless opts[:api_key] do
+      Mix.raise("KSEF_SERVER_API_KEY is not set; the service refuses to start without it")
+    end
+
+    Application.put_env(:ksef, KSeF.Server, opts)
 
     Mix.Task.run("app.start")
 
@@ -44,12 +50,6 @@ defmodule Mix.Tasks.Ksef.Server do
       :reset,
       "(environment: #{config[:environment]}, NIP: #{config[:nip]})"
     ])
-
-    unless config[:api_key] do
-      Mix.shell().error(
-        "warning: KSEF_SERVER_API_KEY is not set, so every route is unauthenticated"
-      )
-    end
 
     Process.sleep(:infinity)
   end

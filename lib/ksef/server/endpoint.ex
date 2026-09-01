@@ -18,9 +18,10 @@ if Code.ensure_loaded?(Bandit) do
     @doc """
     Starts the service.
 
-    Fails to start — loudly — if the credential or configuration is invalid.
-    Starting a service that cannot authenticate would only defer the error to the
-    first request, when it is harder to diagnose.
+    Fails to start — loudly — if the credential, the `:api_key` or the configuration
+    is invalid. Starting a service that cannot authenticate would only defer the
+    error to the first request, when it is harder to diagnose; starting one without
+    an `:api_key` would serve a live KSeF session to anyone who can reach the port.
     """
     @spec start_link(KSeF.Server.options()) :: Supervisor.on_start()
     def start_link(opts), do: Supervisor.start_link(__MODULE__, opts, name: __MODULE__)
@@ -28,12 +29,13 @@ if Code.ensure_loaded?(Bandit) do
     @impl true
     def init(opts) do
       with {:ok, config} <- KSeF.Server.build_config(opts),
-           {:ok, credential} <- KSeF.Server.build_credential(opts) do
+           {:ok, credential} <- KSeF.Server.build_credential(opts),
+           {:ok, api_key} <- KSeF.Server.build_api_key(opts) do
         children = [
           {KSeF.Session.Server,
            key: @session_key, config: config, credential: credential, idle_timeout: :infinity},
           {Bandit,
-           plug: {KSeF.Server.Router, [config: config, api_key: Keyword.get(opts, :api_key)]},
+           plug: {KSeF.Server.Router, [config: config, api_key: api_key]},
            port: Keyword.get(opts, :port, 4000),
            ip: Keyword.get(opts, :ip, {127, 0, 0, 1})}
         ]

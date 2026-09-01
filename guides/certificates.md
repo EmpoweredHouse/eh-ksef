@@ -37,8 +37,10 @@ retrieves the certificate.
 KSeF never sees it and cannot reissue it. Losing it makes the certificate useless.
 
 ```elixir
-File.write!("ksef.key", X509.PrivateKey.to_pem(private_key), [:write])
+# Create the file and lock it down before the key bytes reach the disk.
+File.touch!("ksef.key")
 File.chmod!("ksef.key", 0o600)
+File.write!("ksef.key", X509.PrivateKey.to_pem(private_key))
 ```
 
 Treat it as you would any production secret: a secrets manager, an encrypted volume,

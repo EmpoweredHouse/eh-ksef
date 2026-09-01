@@ -351,20 +351,35 @@ defmodule KSeF.Certificates do
   @spec revoke(KSeF.Config.t(), Session.t(), KSeF.Types.certificate_serial(), keyword()) ::
           :ok | {:error, KSeF.Error.t()}
   def revoke(%KSeF.Config{} = config, %Session{} = session, serial_number, opts \\ []) do
-    body =
-      case Keyword.get(opts, :reason, :unspecified) do
-        :unspecified -> %{"revocationReason" => "Unspecified"}
-        :superseded -> %{"revocationReason" => "Superseded"}
-        :key_compromise -> %{"revocationReason" => "KeyCompromise"}
-      end
+    case revocation_reason(Keyword.get(opts, :reason, :unspecified)) do
+      {:ok, reason} ->
+        "/certificates/#{serial_number}/revoke"
+        |> Request.post(
+          access_token: session.access_token,
+          body: {:json, %{"revocationReason" => reason}}
+        )
+        |> KSeF.HTTP.request(config)
+        |> discard_body()
 
-    "/certificates/#{serial_number}/revoke"
-    |> Request.post(access_token: session.access_token, body: {:json, body})
-    |> KSeF.HTTP.request(config)
-    |> discard_body()
+      {:error, _reason} = error ->
+        error
+    end
   end
 
   # --- Private --------------------------------------------------------------
+
+  @spec revocation_reason(term()) :: {:ok, String.t()} | {:error, KSeF.Error.t()}
+  defp revocation_reason(:unspecified), do: {:ok, "Unspecified"}
+  defp revocation_reason(:superseded), do: {:ok, "Superseded"}
+  defp revocation_reason(:key_compromise), do: {:ok, "KeyCompromise"}
+
+  defp revocation_reason(other) do
+    {:error,
+     KSeF.Error.new(
+       :validation,
+       ":reason must be :unspecified, :superseded or :key_compromise, got #{inspect(other)}"
+     )}
+  end
 
   @spec poll(KSeF.Config.t(), Session.t(), Enrollment.t(), pos_integer(), integer()) ::
           {:ok, Enrollment.t()} | {:error, KSeF.Error.t()}

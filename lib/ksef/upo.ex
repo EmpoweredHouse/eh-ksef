@@ -26,6 +26,9 @@ defmodule KSeF.UPO do
   @type entry :: %{
           ksef_number: KSeF.Types.ksef_number() | nil,
           invoice_number: String.t() | nil,
+          seller_nip: KSeF.Types.nip() | nil,
+          issue_date: Date.t() | nil,
+          submitted_at: DateTime.t() | nil,
           invoice_hash: String.t() | nil,
           acceptance_date: DateTime.t() | nil
         }
@@ -61,10 +64,10 @@ defmodule KSeF.UPO do
 
   ## Examples
 
-      iex> xml = ~s(<Potwierdzenie><NumerReferencyjny>20260901-UP-ABC</NumerReferencyjny><Dokument><NumerKSeFDokumentu>5265877635-20260901-01ABCDEF1234-7A</NumerKSeFDokumentu></Dokument></Potwierdzenie>)
+      iex> xml = ~s(<Potwierdzenie><NumerReferencyjnySesji>20260901-SO-ABC</NumerReferencyjnySesji><Dokument><NumerKSeFDokumentu>5265877635-20260901-01ABCDEF1234-7A</NumerKSeFDokumentu></Dokument></Potwierdzenie>)
       iex> {:ok, upo} = KSeF.UPO.parse(xml)
       iex> {upo.reference_number, length(upo.entries)}
-      {"20260901-UP-ABC", 1}
+      {"20260901-SO-ABC", 1}
 
       iex> {:error, error} = KSeF.UPO.parse("<not-xml")
       iex> error.kind
@@ -76,8 +79,8 @@ defmodule KSeF.UPO do
 
     {:ok,
      %__MODULE__{
-       reference_number: presence(text(document, "NumerReferencyjny")),
-       document_date: KSeF.Util.parse_datetime(text(document, "DataPrzeslaniaUPO")),
+       reference_number: presence(text(document, "NumerReferencyjnySesji")),
+       document_date: KSeF.Util.parse_datetime(text(document, "DataPrzeslaniaDokumentu")),
        issuer: presence(text(document, "NazwaPodmiotuPrzyjmujacego")),
        entries: entries(document),
        raw_xml: xml
@@ -88,6 +91,26 @@ defmodule KSeF.UPO do
        KSeF.Error.new(:validation, "the UPO could not be parsed: #{Exception.message(error)}")}
   catch
     :exit, _reason -> {:error, KSeF.Error.new(:validation, "the UPO could not be parsed")}
+  end
+
+  @doc """
+  Like `parse/1`, but raises `KSeF.Error` instead of returning a tuple.
+
+  Use it where a malformed UPO is a programming error rather than an expected
+  outcome — in tests, or on a document you have already validated.
+
+  ## Examples
+
+      iex> xml = ~s(<Potwierdzenie><NumerReferencyjnySesji>20260901-SO-ABC</NumerReferencyjnySesji></Potwierdzenie>)
+      iex> KSeF.UPO.parse!(xml).reference_number
+      "20260901-SO-ABC"
+  """
+  @spec parse!(binary()) :: t()
+  def parse!(xml) do
+    case parse(xml) do
+      {:ok, upo} -> upo
+      {:error, error} -> raise error
+    end
   end
 
   @doc """
@@ -129,9 +152,12 @@ defmodule KSeF.UPO do
     |> Enum.map(fn node ->
       %{
         ksef_number: node_text(node, "NumerKSeFDokumentu"),
-        invoice_number: node_text(node, "NumerDokumentu"),
+        invoice_number: node_text(node, "NumerFaktury"),
         invoice_hash: node_text(node, "SkrotDokumentu"),
-        acceptance_date: KSeF.Util.parse_datetime(node_text(node, "DataPrzyjeciaDokumentu"))
+        seller_nip: node_text(node, "NipSprzedawcy"),
+        issue_date: KSeF.Util.parse_date(node_text(node, "DataWystawieniaFaktury")),
+        submitted_at: KSeF.Util.parse_datetime(node_text(node, "DataPrzeslaniaDokumentu")),
+        acceptance_date: KSeF.Util.parse_datetime(node_text(node, "DataNadaniaNumeruKSeF"))
       }
     end)
   end

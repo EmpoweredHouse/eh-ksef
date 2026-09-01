@@ -37,8 +37,9 @@ defmodule KSeF.Server do
 
   ## Security
 
-  Every route except `/healthz` requires `Authorization: Bearer <api_key>`, compared
-  in constant time. **This is not a public-facing service**: it holds a live KSeF
+  Every route except `/healthz` and `/openapi.json` requires
+  `Authorization: Bearer <api_key>`, compared in constant time, and the service refuses
+  to start without one. **This is not a public-facing service**: it holds a live KSeF
   session for a taxpayer and will happily issue invoices in their name. Run it on a
   private network, and terminate TLS in front of it.
 
@@ -105,6 +106,33 @@ defmodule KSeF.Server do
          KSeF.Error.new(
            :validation,
            "KSeF.Server needs either :ksef_token, or :key_pem and :certificate_pem"
+         )}
+    end
+  end
+
+  @doc """
+  Returns the API key every route is authenticated against.
+
+  Refuses a missing or blank key rather than starting a service that serves a live
+  KSeF session to anyone who can reach the port.
+
+  ## Examples
+
+      iex> KSeF.Server.build_api_key(api_key: "secret")
+      {:ok, "secret"}
+  """
+  @spec build_api_key(options()) :: {:ok, String.t()} | {:error, KSeF.Error.t()}
+  def build_api_key(opts) do
+    case Keyword.get(opts, :api_key) do
+      key when is_binary(key) and key != "" ->
+        {:ok, key}
+
+      _missing ->
+        {:error,
+         KSeF.Error.new(
+           :validation,
+           "KSeF.Server requires an :api_key — every route except /healthz and " <>
+             "/openapi.json is authenticated against it"
          )}
     end
   end

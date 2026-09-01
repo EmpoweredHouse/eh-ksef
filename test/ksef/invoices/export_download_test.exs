@@ -31,6 +31,19 @@ defmodule KSeF.Invoices.ExportDownloadTest do
     archive
   end
 
+  # `:erl_tar` has no in-memory writer, so the package is built through a temporary
+  # file and read back.
+  defp build_tar_gz(entries) do
+    files = Enum.map(entries, fn {name, content} -> {String.to_charlist(name), content} end)
+    path = Path.join(System.tmp_dir!(), "ksef-#{System.unique_integer([:positive])}.tar.gz")
+
+    :ok = :erl_tar.create(String.to_charlist(path), files, [:compressed])
+    archive = File.read!(path)
+    File.rm!(path)
+
+    archive
+  end
+
   defp sha256(content), do: :sha256 |> :crypto.hash(content) |> Base.encode64()
 
   # Splits the *plaintext* archive into parts and encrypts each one independently,
@@ -114,6 +127,23 @@ defmodule KSeF.Invoices.ExportDownloadTest do
       assert downloaded.invoices["5265877635-20260901-01ABCDEF1234-7A"] == @invoice_a
       assert downloaded.invoices["5265877635-20260901-01ABCDEF5678-9B"] == @invoice_b
       refute downloaded.truncated?
+    end
+
+    test "unpacks a tar.gz package, which export/4 also offers", ctx do
+      archive =
+        build_tar_gz([
+          {"5265877635-20260901-01ABCDEF1234-7A.xml", @invoice_a},
+          {"5265877635-20260901-01ABCDEF5678-9B.xml", @invoice_b}
+        ])
+
+      parts = package(ctx.config, ctx.encryption, archive, 2)
+      stub_parts(parts)
+
+      assert {:ok, downloaded} =
+               Invoices.download_export(ctx.config, export_struct(parts), ctx.encryption)
+
+      assert downloaded.invoices["5265877635-20260901-01ABCDEF1234-7A"] == @invoice_a
+      assert downloaded.invoices["5265877635-20260901-01ABCDEF5678-9B"] == @invoice_b
     end
 
     test "decodes _metadata.json alongside the invoices", ctx do

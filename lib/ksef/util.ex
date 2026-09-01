@@ -36,6 +36,33 @@ defmodule KSeF.Util do
   def parse_datetime(_value), do: nil
 
   @doc """
+  Parses an ISO 8601 date, returning `nil` for anything unparseable.
+
+  KSeF spells plain dates without a time — `DataWystawieniaFaktury` in a UPO, for
+  instance — so they need a parser separate from `parse_datetime/1`.
+
+  ## Examples
+
+      iex> KSeF.Util.parse_date("2026-09-01")
+      ~D[2026-09-01]
+
+      iex> KSeF.Util.parse_date("nonsense")
+      nil
+
+      iex> KSeF.Util.parse_date(nil)
+      nil
+  """
+  @spec parse_date(String.t() | nil) :: Date.t() | nil
+  def parse_date(value) when is_binary(value) do
+    case Date.from_iso8601(value) do
+      {:ok, date} -> date
+      _invalid -> nil
+    end
+  end
+
+  def parse_date(_value), do: nil
+
+  @doc """
   Formats a `DateTime` the way KSeF expects in request bodies.
 
   ## Examples

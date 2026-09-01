@@ -9,8 +9,8 @@ defmodule KSeF.Invoice.BuilderTest do
   @minimal [
     number: "FV/2026/09/001",
     issue_date: ~D[2026-09-01],
-    seller: [nip: "5265877635", name: "Acme sp. z o.o."],
-    buyer: [nip: "1234567890", name: "Klient S.A."],
+    seller: [nip: "5265877635", name: "Acme sp. z o.o.", address: [line1: "ul. Prosta 51"]],
+    buyer: [nip: "1234567890", name: "Klient S.A.", address: [line1: "ul. Długa 1"]],
     lines: [[description: "Usługa", net_amount: "1000.00", vat_rate: "23"]]
   ]
 
@@ -59,6 +59,52 @@ defmodule KSeF.Invoice.BuilderTest do
       refute xml =~ "<P_13_1>100.00</P_13_1>"
     end
 
+    test "requires the seller address that FA(3) mandates" do
+      # Omitting it produces XML that passes every local check and is then
+      # rejected by KSeF with status 450, "Błąd weryfikacji semantyki dokumentu
+      # faktury: The element 'Podmiot1' has incomplete content ... 'Adres'".
+      opts = Keyword.put(@minimal, :seller, nip: "5265877635", name: "Acme")
+
+      assert {:error, %KSeF.Error{kind: :validation, message: message}} = Builder.build(opts)
+      assert message =~ "address"
+    end
+
+    test "the buyer address is optional, per art. 106e ust. 5 pkt 3" do
+      opts = Keyword.put(@minimal, :buyer, nip: "1234567890", name: "Klient")
+
+      assert {:ok, xml} = Builder.build(opts)
+
+      refute xml =~
+               "<Podmiot2><DaneIdentyfikacyjne><NIP>1234567890</NIP><Nazwa>Klient</Nazwa></DaneIdentyfikacyjne><Adres>"
+    end
+
+    test "emits the JST and GV flags FA(3) requires on the buyer" do
+      # Both are mandatory with no schema default; omitting them is rejected by
+      # KSeF with status 450 even though every local check passes.
+      assert {:ok, xml} = Builder.build(@minimal)
+
+      assert xml =~ "<JST>2</JST>"
+      assert xml =~ "<GV>2</GV>"
+      # And never on the seller, where the schema forbids them.
+      assert [_, podmiot1] = Regex.run(~r|<Podmiot1>(.*?)</Podmiot1>|s, xml)
+      refute podmiot1 =~ "<JST>"
+      refute podmiot1 =~ "<GV>"
+    end
+
+    test "the JST and GV flags can be set" do
+      opts = Keyword.put(@minimal, :buyer, nip: "1234567890", name: "K", jst: 1, vat_group: 1)
+
+      assert {:ok, xml} = Builder.build(opts)
+      assert xml =~ "<JST>1</JST>"
+      assert xml =~ "<GV>1</GV>"
+    end
+
+    test "rejects flag values outside the schema enumeration" do
+      opts = Keyword.put(@minimal, :buyer, nip: "1234567890", name: "K", jst: 0)
+
+      assert {:error, %KSeF.Error{kind: :validation}} = Builder.build(opts)
+    end
+
     test "merges rates that share an FA field into one element" do
       # 22% and 23% both report through P_13_1/P_14_1. Emitting one element per
       # rate produced two <P_13_1> elements, which is not valid FA(3).
@@ -87,6 +133,38 @@ defmodule KSeF.Invoice.BuilderTest do
 
       assert {:ok, xml} = Builder.build(opts)
       assert length(Regex.scan(~r|<P_13_1>|, xml)) == 1
+    end
+
+    test "emits the summary fields in the order FA(3) declares them" do
+      # The fields are an xs:sequence, so P_13_10 must follow P_13_2 — sorting the
+      # names as strings puts it first, and KSeF rejects the document.
+      assert {:ok, xml} =
+               Builder.build(
+                 Keyword.put(@minimal, :lines, [
+                   [description: "Reverse charge", net_amount: "700.00", vat_rate: "oo"],
+                   [description: "Standard", net_amount: "1000.00", vat_rate: "23"],
+                   [description: "Reduced", net_amount: "500.00", vat_rate: "8"]
+                 ])
+               )
+
+      positions =
+        Enum.map(~w[P_13_1 P_14_1 P_13_2 P_14_2 P_13_10], &:binary.match(xml, "<#{&1}>"))
+
+      refute Enum.any?(positions, &(&1 == :nomatch))
+      assert positions == Enum.sort(positions)
+    end
+
+    test "rejects a VAT summary entry that is missing a total" do
+      opts = Keyword.put(@minimal, :vat_summary, [[rate: "23"]])
+
+      assert {:error, %KSeF.Error{kind: :validation, message: message}} = Builder.build(opts)
+      assert message =~ ":net"
+    end
+
+    test "rejects a float in the VAT summary rather than rounding it" do
+      opts = Keyword.put(@minimal, :vat_summary, [[rate: "23", net: 1000.0, vat: "230.00"]])
+
+      assert {:error, %KSeF.Error{kind: :validation}} = Builder.build(opts)
     end
 
     test "keeps rates in different fields separate" do
@@ -163,7 +241,12 @@ defmodule KSeF.Invoice.BuilderTest do
     end
 
     test "escapes XML metacharacters in names" do
-      opts = Keyword.put(@minimal, :buyer, nip: "1234567890", name: "Smith & Sons <Ltd>")
+      opts =
+        Keyword.put(@minimal, :buyer,
+          nip: "1234567890",
+          name: "Smith & Sons <Ltd>",
+          address: [line1: "ul. A & B 1"]
+        )
 
       assert {:ok, xml} = Builder.build(opts)
       assert xml =~ "Smith &amp; Sons &lt;Ltd&gt;"
@@ -173,7 +256,12 @@ defmodule KSeF.Invoice.BuilderTest do
     end
 
     test "handles Polish characters" do
-      opts = Keyword.put(@minimal, :buyer, nip: "1234567890", name: "Żółć spółka z o.o.")
+      opts =
+        Keyword.put(@minimal, :buyer,
+          nip: "1234567890",
+          name: "Żółć spółka z o.o.",
+          address: [line1: "ul. Świętokrzyska 1"]
+        )
 
       assert {:ok, xml} = Builder.build(opts)
       assert {:ok, invoice} = Parser.parse(xml)

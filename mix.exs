@@ -82,6 +82,7 @@ defmodule KSeF.MixProject do
       plt_local_path: "priv/plts",
       plt_core_path: "priv/plts",
       plt_add_apps: [:mix, :ex_unit, :plug, :bandit],
+      ignore_warnings: ".dialyzer_ignore.exs",
       flags: [:error_handling, :extra_return, :missing_return, :unmatched_returns]
     ]
   end

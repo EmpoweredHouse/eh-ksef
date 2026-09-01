@@ -44,7 +44,7 @@ defmodule KSeF.Auth do
     * [Uzyskiwanie dostępu](https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Uzyskiwanie-dostepu)
   """
 
-  alias KSeF.Auth.{Challenge, Operation}
+  alias KSeF.Auth.{Challenge, Operation, SessionList}
   alias KSeF.HTTP.{Request, Response}
   alias KSeF.Session
 
@@ -271,27 +271,48 @@ defmodule KSeF.Auth do
   Useful when hitting the per-context session limit: it shows what is still open so
   you can revoke what you no longer need.
 
+  ## Options
+
+    * `:page_size` — how many sessions to return.
+    * `:continuation_token` — the token from a previous page. This endpoint pages
+      with an opaque token sent in the `x-continuation-token` header, **not** with
+      a numeric offset; a `pageOffset` parameter is silently ignored.
+
   ## Examples
 
-      {:ok, %{"items" => sessions}} = KSeF.Auth.list_sessions(config, session)
+      {:ok, page} = KSeF.Auth.list_sessions(config, session)
+
+      # The page is enumerable.
+      Enum.filter(page, & &1.current?)
+
+      # Paging to the end.
+      if KSeF.Auth.SessionList.has_more?(page) do
+        KSeF.Auth.list_sessions(config, session, continuation_token: page.continuation_token)
+      end
   """
   @spec list_sessions(KSeF.Config.t(), Session.t(), keyword()) ::
-          {:ok, map()} | {:error, KSeF.Error.t()}
+          {:ok, SessionList.t()} | {:error, KSeF.Error.t()}
   def list_sessions(%KSeF.Config{} = config, %Session{} = session, opts \\ []) do
-    query =
-      KSeF.Util.compact(%{
-        pageSize: Keyword.get(opts, :page_size),
-        pageOffset: Keyword.get(opts, :page_offset)
-      })
+    query = KSeF.Util.compact(%{pageSize: Keyword.get(opts, :page_size)})
+
+    # This endpoint pages with an opaque continuation token in a *header*, not
+    # with a numeric offset — `pageOffset` is silently ignored by KSeF.
+    headers =
+      case Keyword.get(opts, :continuation_token) do
+        token when is_binary(token) -> [{"x-continuation-token", token}]
+        _absent -> []
+      end
 
     request =
       Request.get("/auth/sessions",
         access_token: session.access_token,
-        query: Enum.to_list(query)
+        query: Enum.to_list(query),
+        headers: headers
       )
 
-    with {:ok, %Response{} = response} <- KSeF.HTTP.request(request, config) do
-      ensure_success(response)
+    with {:ok, %Response{} = response} <- KSeF.HTTP.request(request, config),
+         {:ok, body} <- ensure_success(response) do
+      {:ok, SessionList.from_api(body)}
     end
   end
 

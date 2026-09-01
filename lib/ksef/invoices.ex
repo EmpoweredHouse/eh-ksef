@@ -336,7 +336,8 @@ defmodule KSeF.Invoices do
     3. decrypts it with the export's AES key;
     4. verifies the SHA-256 of the *plaintext* against `partHash`.
 
-  The concatenated parts form one archive, which is then unpacked. Returns
+  The concatenated parts form one archive — ZIP or tar.gz, whichever `export/4`
+  asked for — which is then unpacked. Returns
   `{:ok, %{invoices: %{ksef_number => xml}, metadata: [...], truncated?: boolean}}`.
 
   A truncated export is reported, not hidden: check `:truncated?` and start another
@@ -598,7 +599,23 @@ defmodule KSeF.Invoices do
     end
   end
 
+  # `export/4` offers `compression: :tar_gz` as well as `:zip`, so the package is
+  # dispatched on its magic bytes rather than assumed to be a ZIP.
   @spec unpack(binary()) :: {:ok, [{String.t(), binary()}]} | {:error, KSeF.Error.t()}
+  defp unpack(<<0x1F, 0x8B, _rest::binary>> = archive) do
+    case :erl_tar.extract({:binary, archive}, [:memory, :compressed]) do
+      {:ok, entries} ->
+        {:ok, Enum.map(entries, fn {name, content} -> {to_string(name), content} end)}
+
+      {:error, reason} ->
+        {:error,
+         KSeF.Error.new(
+           :validation,
+           "the export package is not a readable archive: #{inspect(reason)}"
+         )}
+    end
+  end
+
   defp unpack(archive) do
     case :zip.unzip(archive, [:memory]) do
       {:ok, entries} ->

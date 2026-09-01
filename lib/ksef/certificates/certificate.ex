@@ -135,21 +135,21 @@ defmodule KSeF.Certificates.Certificate do
       ...>   "certificateType" => "Authentication"
       ...> }
       iex> {:ok, certificate} = KSeF.Certificates.Certificate.from_retrieval(body)
-      iex> certificate.der == der
-      true
+      iex> {certificate.der == der, certificate.name, certificate.type}
+      {true, "Integration", :authentication}
   """
   @spec from_retrieval(map()) :: {:ok, t()} | {:error, KSeF.Error.t()}
-  def from_retrieval(%{"certificateSerialNumber" => serial, "certificate" => encoded})
+  def from_retrieval(%{"certificateSerialNumber" => serial, "certificate" => encoded} = body)
       when is_binary(serial) and is_binary(encoded) do
     case Base.decode64(encoded) do
-      {:ok, der} -> {:ok, %__MODULE__{serial_number: serial, der: der}}
+      {:ok, der} -> {:ok, struct!(retrieved(serial, body), der: der)}
       :error -> {:error, KSeF.Error.new(:api, "certificate #{serial} is not valid Base64")}
     end
   end
 
   # A metadata-only entry: KSeF listed the certificate but returned no bytes for it.
-  def from_retrieval(%{"certificateSerialNumber" => serial}) when is_binary(serial),
-    do: {:ok, %__MODULE__{serial_number: serial}}
+  def from_retrieval(%{"certificateSerialNumber" => serial} = body) when is_binary(serial),
+    do: {:ok, retrieved(serial, body)}
 
   def from_retrieval(body),
     do:
@@ -214,6 +214,18 @@ defmodule KSeF.Certificates.Certificate do
   end
 
   @spec subject_identifier(term()) :: subject_identifier() | nil
+  # `POST /certificates/retrieve` names its fields differently from
+  # `POST /certificates/query` — `certificateName`/`certificateType` rather than
+  # `name`/`type` — and dropping them left every retrieved certificate untyped.
+  @spec retrieved(KSeF.Types.certificate_serial(), map()) :: t()
+  defp retrieved(serial, body) do
+    %__MODULE__{
+      serial_number: serial,
+      name: body["certificateName"],
+      type: Map.get(@types, body["certificateType"])
+    }
+  end
+
   defp subject_identifier(%{"type" => type, "value" => value}),
     do: %{type: Map.get(@identifier_types, type), value: value}
 

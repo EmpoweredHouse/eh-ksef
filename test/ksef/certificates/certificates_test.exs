@@ -267,6 +267,53 @@ defmodule KSeF.CertificatesTest do
     end
   end
 
+  describe "retrieve/3 field mapping" do
+    test "carries the name and type through", %{config: config, session: session} do
+      # `retrieve` names these fields `certificateName`/`certificateType`, unlike
+      # `query` which uses `name`/`type`; dropping them left every retrieved
+      # certificate untyped.
+      der =
+        X509.PrivateKey.new_ec(:secp256r1)
+        |> X509.Certificate.self_signed("/C=PL/CN=Test")
+        |> X509.Certificate.to_der()
+
+      stub_json(%{
+        "certificates" => [
+          %{
+            "certificate" => Base.encode64(der),
+            "certificateName" => "Integration",
+            "certificateSerialNumber" => "01ABCDEF",
+            "certificateType" => "Offline"
+          }
+        ]
+      })
+
+      assert {:ok, [certificate]} = Certificates.retrieve(config, session, ["01ABCDEF"])
+      assert certificate.name == "Integration"
+      assert certificate.type == :offline
+      assert certificate.der == der
+    end
+
+    test "a metadata-only entry still carries its name and type", %{
+      config: config,
+      session: session
+    } do
+      stub_json(%{
+        "certificates" => [
+          %{
+            "certificateSerialNumber" => "01ABCDEF",
+            "certificateName" => "No bytes",
+            "certificateType" => "Authentication"
+          }
+        ]
+      })
+
+      assert {:ok, [certificate]} = Certificates.retrieve(config, session, ["01ABCDEF"])
+      assert certificate.der == nil
+      assert certificate.type == :authentication
+    end
+  end
+
   describe "revoke/4" do
     test "sends the reason", ctx do
       test_pid = self()
@@ -298,6 +345,14 @@ defmodule KSeF.CertificatesTest do
       assert :ok = Certificates.revoke(ctx.config, ctx.session, "01ABCDEF")
 
       assert_received {:body, %{"revocationReason" => "Unspecified"}}
+    end
+
+    test "rejects an unknown reason instead of raising", ctx do
+      assert {:error, %KSeF.Error{kind: :validation, message: message}} =
+               Certificates.revoke(ctx.config, ctx.session, "01ABCDEF", reason: :lost_interest)
+
+      assert message =~ ":key_compromise"
+      assert message =~ ":lost_interest"
     end
   end
 

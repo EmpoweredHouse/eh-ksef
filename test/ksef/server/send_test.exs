@@ -36,7 +36,7 @@ defmodule KSeF.Server.SendTest do
         {"GET", "/v2/sessions/20260901-SE-ABC"} ->
           Req.Test.json(conn, %{
             "status" => %{"code" => 200, "description" => "Sesja przetworzona"},
-            "upo" => %{"pages" => [%{"referenceNumber" => "20260901-UP-ABC"}]}
+            "upo" => %{"pages" => [%{"referenceNumber" => "20260901-SO-ABC"}]}
           })
 
         {"GET", "/v2/sessions/20260901-SE-ABC/invoices/20260901-EI-ABC"} ->
@@ -51,7 +51,7 @@ defmodule KSeF.Server.SendTest do
           |> Conn.put_resp_content_type("application/xml")
           |> Conn.send_resp(
             200,
-            ~s(<Potwierdzenie><NumerReferencyjny>20260901-UP-ABC</NumerReferencyjny></Potwierdzenie>)
+            ~s(<Potwierdzenie><NumerReferencyjnySesji>20260901-SO-ABC</NumerReferencyjnySesji></Potwierdzenie>)
           )
       end
     end)
@@ -76,7 +76,7 @@ defmodule KSeF.Server.SendTest do
     assert result.status == "accepted"
     assert result.ksefNumber == "5265877635-20260901-01ABCDEF1234-7A"
     # The signed XML is the evidence, so it comes back alongside the summary.
-    assert result.upo.referenceNumber == "20260901-UP-ABC"
+    assert result.upo.referenceNumber == "20260901-SO-ABC"
     assert result.upo.xml =~ "<Potwierdzenie>"
   end
 

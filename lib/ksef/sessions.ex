@@ -212,7 +212,7 @@ defmodule KSeF.Sessions do
 
   ## Examples
 
-      {:ok, parts} = KSeF.Sessions.split_package(encrypted_archive)
+      parts = KSeF.Sessions.split_package(config, encrypted_archive)
       {:ok, sending} = KSeF.Sessions.open_batch(config, session, archive, parts)
 
       for {request, part} <- Enum.zip(sending.upload_requests, parts) do
