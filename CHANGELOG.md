@@ -55,3 +55,7 @@ All notable changes to this project are documented here. The format follows
 - `KSeF.Invoice.Number` — KSeF number validation, including real-date and
   NIP-prefix checks.
 - `KSeF.UPO` — parsing the official confirmation of receipt.
+- `KSeF.Server` — an optional headless HTTP service exposing the library over
+  JSON, with RFC 7807 errors, a self-served OpenAPI description, and a one-shot
+  invoice submission endpoint. Behind optional `:plug` and `:bandit` dependencies.
+- `mix ksef.server` for running it in development.

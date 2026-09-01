@@ -24,14 +24,21 @@ defmodule KSeF.DocsTest do
     {:module_info, 1},
     # ExUnit.CaseTemplate callbacks.
     {:__ex_unit__, 2},
-    {:__using__, 1}
+    {:__using__, 1},
+    # Injected by `use Supervisor` / `use GenServer` and by `use Plug.Router`.
+    # There is no source-level definition to document or spec.
+    {:child_spec, 1},
+    {:match, 2},
+    {:dispatch, 2},
+    {:do_match, 4}
   ]
 
   # Callbacks of behaviours defined *outside* this library — GenServer, Application,
   # Supervisor — are documented on the behaviour that defines them, and OTP already
   # specs them. Callbacks of our own `KSeF.*` behaviours are exempt from neither
   # check: those are the public API and must carry their own docs and specs.
-  @external_behaviours [Application, GenServer, Supervisor, DynamicSupervisor]
+  @external_behaviours [Application, GenServer, Supervisor, DynamicSupervisor] ++
+                         if(Code.ensure_loaded?(Plug), do: [Plug], else: [])
 
   describe "every public KSeF module" do
     test "has a @moduledoc" do
