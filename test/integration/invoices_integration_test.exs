@@ -119,10 +119,10 @@ defmodule EhKsef.InvoicesIntegrationTest do
         date_from: DateTime.add(DateTime.utc_now(), -7, :day)
       ]
 
-      assert {:ok, export, encryption} =
-               Invoices.export_with_encryption(config, session, filters)
+      assert {:ok, export} = Invoices.export(config, session, filters)
 
       assert is_binary(export.reference_number)
+      assert %EhKsef.Crypto.Encryption{} = export.encryption
 
       completed =
         await!(
@@ -142,7 +142,7 @@ defmodule EhKsef.InvoicesIntegrationTest do
       else
         # The real assertion: our AES-256-CBC/RSA-OAEP envelope agrees with the
         # server's. A wrong key, IV or padding fails here and nowhere else.
-        assert {:ok, package} = Invoices.download_export(config, completed, encryption)
+        assert {:ok, package} = Invoices.download_export(config, completed)
 
         assert map_size(package.invoices) > 0
         assert is_list(package.metadata)

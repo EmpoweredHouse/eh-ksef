@@ -431,15 +431,39 @@ defmodule EhKsef.InvoicesTest do
         conn |> Conn.put_status(201) |> Req.Test.json(%{"referenceNumber" => "20260901-EX-ABC"})
       end)
 
-      assert {:ok, export, encryption} =
-               Invoices.export_with_encryption(ctx.config, ctx.session, ctx.filters)
+      assert {:ok, export} = Invoices.export(ctx.config, ctx.session, ctx.filters)
 
       assert export.reference_number == "20260901-EX-ABC"
+
+      # KSeF does not store the key, so an export that did not hand it back would
+      # be an unreadable package with no way to notice until decryption.
+      assert %EhKsef.Crypto.Encryption{} = export.encryption
 
       assert_received {:raw, raw, body}
       assert body["encryption"]["encryptedSymmetricKey"]
       assert body["encryption"]["initializationVector"]
-      refute raw =~ Base.encode64(encryption.key)
+      refute raw =~ Base.encode64(export.encryption.key)
+    end
+
+    test "a status poll on an export keeps its key", ctx do
+      stub_with(fn conn ->
+        case conn.method do
+          "POST" ->
+            conn
+            |> Conn.put_status(201)
+            |> Req.Test.json(%{"referenceNumber" => "20260901-EX-ABC"})
+
+          "GET" ->
+            Req.Test.json(conn, %{"status" => %{"code" => 200, "description" => "Zakończony"}})
+        end
+      end)
+
+      assert {:ok, export} = Invoices.export(ctx.config, ctx.session, ctx.filters)
+      assert {:ok, refreshed} = Invoices.export_status(ctx.config, ctx.session, export)
+
+      # Refreshing status must not drop the only copy of the key in existence.
+      assert refreshed.encryption == export.encryption
+      assert refreshed.status_code == 200
     end
 
     test "await_export returns once the package is ready", ctx do

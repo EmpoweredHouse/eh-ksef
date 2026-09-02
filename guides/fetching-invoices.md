@@ -67,14 +67,19 @@ end
 ## Exports
 
 ```elixir
-{:ok, export, encryption} = EhKsef.Invoices.export_with_encryption(config, session, filters)
+{:ok, export} = EhKsef.Invoices.export(config, session, filters)
 {:ok, ready} = EhKsef.Invoices.await_export(config, session, export, timeout: 600_000)
-{:ok, package} = EhKsef.Invoices.download_export(config, ready, encryption)
+{:ok, package} = EhKsef.Invoices.download_export(config, ready)
 ```
 
-**Keep the `encryption`.** KSeF does not store your key, and the package is
-undecryptable without it. `export_with_encryption/4` exists precisely so the generated
-key is not lost.
+**KSeF does not store your key**, and the package is undecryptable without it — with
+no recovery, and no error until you try. So the key rides on the export itself, as
+`export.encryption`, whether you supplied it or it was generated for you, and
+`download_export/3` reads it from there. There is no second copy to keep in step, and
+no way to start an export whose key you never received.
+
+Persist `export.encryption` if the download happens in another process or a later run.
+It is a live secret, and is redacted from `inspect/2`.
 
 An export stops at 10 000 invoices or 1 GB compressed. When it does,
 `package.truncated?` is true and the next export should be anchored at
@@ -82,9 +87,9 @@ An export stops at 10 000 invoices or 1 GB compressed. When it does,
 
 ```elixir
 def export_all(config, session, filters, acc \\ []) do
-  {:ok, export, encryption} = EhKsef.Invoices.export_with_encryption(config, session, filters)
+  {:ok, export} = EhKsef.Invoices.export(config, session, filters)
   {:ok, ready} = EhKsef.Invoices.await_export(config, session, export)
-  {:ok, package} = EhKsef.Invoices.download_export(config, ready, encryption)
+  {:ok, package} = EhKsef.Invoices.download_export(config, ready)
 
   acc = [package.invoices | acc]
 

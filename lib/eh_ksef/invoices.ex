@@ -9,7 +9,7 @@ defmodule EhKsef.Invoices do
   | --- | --- |
   | `query_metadata/4` | You want one page of summaries and will drive paging yourself |
   | `stream_metadata/3` | You want *all* matching invoices — this handles paging and truncation |
-  | `export/4` + `download_export/4` | You want the XML of many invoices at once |
+  | `export/4` + `download_export/3` | You want the XML of many invoices at once |
 
   Fetching XML one invoice at a time with `get/3` is fine for a handful and wasteful
   for thousands; that is what export is for.
@@ -196,48 +196,31 @@ defmodule EhKsef.Invoices do
   Requires the `InvoiceRead` permission. At most
   `EhKsef.Limits.max_concurrent_exports/0` may run at once per context.
 
-  You supply the encryption: KSeF builds the package, encrypts each part with your
-  AES key, and hands back URLs. **Keep the `EhKsef.Crypto.Encryption` you passed in** —
-  without it the package cannot be decrypted, and KSeF does not store your key.
+  KSeF builds the package, encrypts each part with an AES key, and hands back URLs.
+  **It does not store the key.** Without it the package is unreadable, with no
+  recovery and no error until you try to decrypt — so the key is returned on the
+  `EhKsef.Invoices.Export`, whether you supplied it or it was generated for you, and
+  `download_export/3` reads it from there.
+
+  Persist `export.encryption` if the download happens in another process or a later
+  run. It is the only copy in existence.
 
   ## Options
 
-    * `:encryption` — a `EhKsef.Crypto.Encryption`. Generated automatically if omitted,
-      in which case use `export_with_encryption/4` to get it back.
+    * `:encryption` — a `EhKsef.Crypto.Encryption`. Generated if omitted, and either
+      way returned on the export.
     * `:only_metadata` — package only `_metadata.json`, without the invoice XML.
     * `:compression` — `:zip` (default) or `:tar_gz`.
 
   ## Examples
 
-      {:ok, certificate} = EhKsef.KeyStore.fetch(config, :symmetric_key_encryption)
-      {:ok, encryption} = EhKsef.Crypto.generate_encryption(config, certificate)
-
-      {:ok, export} = EhKsef.Invoices.export(config, session, filters, encryption: encryption)
+      {:ok, export} = EhKsef.Invoices.export(config, session, filters)
       {:ok, ready} = EhKsef.Invoices.await_export(config, session, export)
-      {:ok, invoices} = EhKsef.Invoices.download_export(config, ready, encryption)
+      {:ok, package} = EhKsef.Invoices.download_export(config, ready)
   """
   @spec export(EhKsef.Config.t(), Session.t(), Query.t() | keyword(), keyword()) ::
           {:ok, Export.t()} | {:error, EhKsef.Error.t()}
   def export(%EhKsef.Config{} = config, %Session{} = session, filters, opts \\ []) do
-    with {:ok, export, _encryption} <- export_with_encryption(config, session, filters, opts) do
-      {:ok, export}
-    end
-  end
-
-  @doc """
-  Like `export/4`, but also returns the encryption used — including when it was
-  generated for you.
-
-  Prefer this when you did not supply `:encryption`: the package is undecryptable
-  without it.
-
-  ## Examples
-
-      {:ok, export, encryption} = EhKsef.Invoices.export_with_encryption(config, session, filters)
-  """
-  @spec export_with_encryption(EhKsef.Config.t(), Session.t(), Query.t() | keyword(), keyword()) ::
-          {:ok, Export.t(), Encryption.t()} | {:error, EhKsef.Error.t()}
-  def export_with_encryption(%EhKsef.Config{} = config, %Session{} = session, filters, opts \\ []) do
     filters = Query.new(filters)
 
     with {:ok, encryption} <- resolve_encryption(config, opts) do
@@ -254,7 +237,7 @@ defmodule EhKsef.Invoices do
       |> EhKsef.HTTP.request(config)
       |> decode_with(&Export.from_submission/1)
       |> case do
-        {:ok, export} -> {:ok, export, encryption}
+        {:ok, export} -> {:ok, %Export{export | encryption: encryption}}
         {:error, _reason} = error -> error
       end
     end
@@ -280,8 +263,13 @@ defmodule EhKsef.Invoices do
           {:ok, Export.t()} | {:error, EhKsef.Error.t()}
   def export_status(config, session, export_or_reference)
 
-  def export_status(%EhKsef.Config{} = config, %Session{} = session, %Export{} = export),
-    do: export_status(config, session, export.reference_number)
+  # Passing the struct back keeps the key: a status poll that dropped it would hand
+  # back an export whose package can no longer be decrypted.
+  def export_status(%EhKsef.Config{} = config, %Session{} = session, %Export{} = export) do
+    with {:ok, refreshed} <- export_status(config, session, export.reference_number) do
+      {:ok, %Export{refreshed | encryption: export.encryption}}
+    end
+  end
 
   def export_status(%EhKsef.Config{} = config, %Session{} = session, reference_number)
       when is_binary(reference_number) do
@@ -339,9 +327,12 @@ defmodule EhKsef.Invoices do
   A truncated export is reported, not hidden: check `:truncated?` and start another
   export anchored at `EhKsef.Invoices.Export.resume_from/2`.
 
+  The key comes from the export itself, so there is no second copy to keep in step.
+  An export reconstructed by hand, without one, is refused rather than attempted.
+
   ## Examples
 
-      {:ok, package} = EhKsef.Invoices.download_export(config, ready, encryption)
+      {:ok, package} = EhKsef.Invoices.download_export(config, ready)
 
       for {ksef_number, xml} <- package.invoices do
         File.write!("\#{ksef_number}.xml", xml)
@@ -349,13 +340,24 @@ defmodule EhKsef.Invoices do
 
       if package.truncated?, do: continue_from(EhKsef.Invoices.Export.resume_from(ready, :permanent_storage))
   """
-  @spec download_export(EhKsef.Config.t(), Export.t(), Encryption.t(), keyword()) ::
+  @spec download_export(EhKsef.Config.t(), Export.t(), keyword()) ::
           {:ok, map()} | {:error, EhKsef.Error.t()}
+  def download_export(config, export, opts \\ [])
+
+  def download_export(%EhKsef.Config{}, %Export{encryption: nil} = export, _opts) do
+    {:error,
+     EhKsef.Error.new(
+       :validation,
+       "export #{export.reference_number} carries no encryption key, so its package " <>
+         "cannot be decrypted. KSeF does not store the key — only the caller that " <>
+         "started the export has it, on `export.encryption`."
+     )}
+  end
+
   def download_export(
         %EhKsef.Config{} = config,
-        %Export{} = export,
-        %Encryption{} = encryption,
-        opts \\ []
+        %Export{encryption: %Encryption{} = encryption} = export,
+        opts
       ) do
     with {:ok, archive} <- download_parts(config, export, encryption),
          {:ok, entries} <- unpack(archive) do

@@ -192,9 +192,9 @@ For many invoices at once, export them as an encrypted package instead of fetchi
 one at a time:
 
 ```elixir
-{:ok, export, encryption} = EhKsef.Invoices.export_with_encryption(config, session, filters)
+{:ok, export} = EhKsef.Invoices.export(config, session, filters)
 {:ok, ready} = EhKsef.Invoices.await_export(config, session, export)
-{:ok, package} = EhKsef.Invoices.download_export(config, ready, encryption)
+{:ok, package} = EhKsef.Invoices.download_export(config, ready)
 
 package.invoices    #=> %{ksef_number => xml}
 package.metadata    #=> [%EhKsef.Invoices.Metadata{}]
@@ -203,7 +203,12 @@ package.truncated?  #=> false
 
 Each part's ciphertext hash is checked **before** decryption and its plaintext hash
 after, so a corrupt download is reported as corruption rather than as a decryption
-failure. Keep the `encryption` — KSeF does not store your key.
+failure.
+
+> **KSeF does not store your AES key.** Without it the package is unreadable, with no
+> recovery. The key rides on the export — `export.encryption` — so it cannot be
+> dropped by accident; persist it if the download happens in another process or a
+> later run.
 
 ## Sending invoices
 

@@ -17,7 +17,7 @@ if Code.ensure_loaded?(Plug.Router) do
     | `GET` | `/v1/status` | `EhKsef.Session.Server.session/1` | — |
     | `POST` | `/v1/invoices/query` | `EhKsef.Invoices.query_metadata/4` | `POST /invoices/query/metadata` |
     | `GET` | `/v1/invoices/:ksef_number` | `EhKsef.Invoices.get/3` | `GET /invoices/ksef/{ksefNumber}` |
-    | `POST` | `/v1/invoices` | `EhKsef.Sessions.*` | `POST /sessions/online*` |
+    | `POST` | `/v1/invoices` | `EhKsef.Sending.*` | `POST /sessions/online*` |
     | `POST` | `/v1/invoices/exports` | `EhKsef.Invoices.export/4` | `POST /invoices/exports` |
     | `GET` | `/v1/invoices/exports/:reference` | `EhKsef.Invoices.export_status/3` | `GET /invoices/exports/{ref}` |
     | `GET` | `/v1/certificates` | `EhKsef.Certificates.query/3` | `POST /certificates/query` |
@@ -124,16 +124,15 @@ if Code.ensure_loaded?(Plug.Router) do
     post "/v1/invoices/exports" do
       with_session(conn, fn config, session ->
         with {:ok, filters} <- EhKsef.Server.Params.query_filters(conn.body_params),
-             {:ok, export, encryption} <-
-               EhKsef.Invoices.export_with_encryption(config, session, filters) do
+             {:ok, export} <- EhKsef.Invoices.export(config, session, filters) do
           # The caller needs the key to decrypt the package, and KSeF does not
           # store it. Returning it is the whole point of the endpoint.
           {:ok,
            %{
              referenceNumber: export.reference_number,
              encryption: %{
-               key: Base.encode64(encryption.key),
-               iv: Base.encode64(encryption.iv)
+               key: Base.encode64(export.encryption.key),
+               iv: Base.encode64(export.encryption.iv)
              }
            }}
         end
