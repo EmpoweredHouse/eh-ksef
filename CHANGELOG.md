@@ -64,6 +64,18 @@ All notable changes to this project are documented here. The format follows
 - `EhKsef.TokenStore` behaviour with an in-memory ETS default, and the optional
   `EhKsef.Session.Server` for background token refresh, whose `fetch/2` returns the
   config alongside the session so the two cannot be mismatched.
+- `EhKsef.Permissions` — reading permissions in three cuts (`query_personal_grants/4`,
+  `query_entity_grants/4`, `query_person_grants/4`), plus `revoke/3` and the
+  `operation_status/3` / `await_operation/4` pair that observes it. Revocation is
+  asynchronous — KSeF answers 202 and reports the real outcome in an HTTP 200 body — so
+  a failed operation returns an error rather than an `{:ok, _}` a caller would read as
+  success. `EhKsef.Permissions.Identifier` is one vocabulary for the twenty-two
+  identifier-type enums KSeF declares, which resolve to eight values; `AllPartners` and
+  `System` are a type with no value, which is not the same as no identifier.
+  `EhKsef.Permissions.Scope` stays separate from `t:EhKsef.Tokens.Token.permission/0`
+  because a token cannot carry `:vat_ue_manage`. `EhKsef.Permissions.Page` names its
+  field `:items` rather than `:permissions`, since the same page shape arrives under
+  three different keys across the family.
 - `EhKsef.Certificates` — the full KSeF certificate lifecycle: limits, enrolment
   data, CSR generation, enrolment, status polling, retrieval and revocation.
 - `EhKsef.Certificates.CSR` — PKCS#10 requests carrying attribute OIDs OTP's ASN.1
@@ -100,8 +112,8 @@ All notable changes to this project are documented here. The format follows
 - `mix eh_ksef.server` for running the headless service in development, and
   `mix eh_ksef.check_endpoints` for diffing implemented endpoints against the
   bundled OpenAPI description.
-- Guides for authentication, certificates, fetching, sending, testing and the
-  headless service.
+- Guides for authentication, permissions, certificates, fetching, sending, testing
+  and the headless service.
 
 ### Fixed
 
@@ -136,9 +148,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Coverage
 
-34 of the 59 endpoints in KSeF API v2. Authentication, certificates, fetching and
-sending are complete; permissions, KSeF token management, Peppol and rate limits
-are not yet wrapped.
+41 of the 59 endpoints in KSeF API v2. Authentication, certificates, KSeF tokens,
+fetching and sending are complete. Permissions are covered for reading and revoking;
+granting, entity roles, subunits and EU entities are not yet wrapped, nor are Peppol
+and rate limits.
 
 ### Changed
 

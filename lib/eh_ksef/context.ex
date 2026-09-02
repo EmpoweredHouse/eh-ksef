@@ -19,6 +19,11 @@ defmodule EhKsef.Context do
   | `nip_vat_ue/1` | `NipVatUe` | An EU entity, `NIP-<EU VAT number>` |
   | `peppol_id/1` | `PeppolId` | A Peppol service provider, `PXXNNNNNN` |
 
+  A context is not the only thing a permission names. The permissions endpoints also
+  identify people by PESEL, certificates by fingerprint, and KSeF itself as an author —
+  none of which is ever a context. Those use `EhKsef.Permissions.Identifier`, which
+  `EhKsef.Permissions.Identifier.from_context/1` builds from one of these.
+
   See [Uwierzytelnianie](https://github.com/CIRFMF/ksef-api/blob/main/uwierzytelnianie.md).
   """
 

@@ -10,9 +10,20 @@ defmodule EhKsef.StructsTest do
 
   use ExUnit.Case, async: true
 
-  alias EhKsef.Auth.{Challenge, Operation}
+  alias EhKsef.Auth.Challenge
   alias EhKsef.Certificates.{Certificate, Enrollment, Limits}
   alias EhKsef.Invoices.{Export, Metadata, Page}
+
+  alias EhKsef.Permissions.{
+    EntityDetails,
+    EntityGrant,
+    Identifier,
+    Operation,
+    PersonalGrant,
+    PersonDetails,
+    PersonGrant
+  }
+
   alias EhKsef.Sending.Status
 
   describe "EhKsef.Auth.Challenge" do
@@ -45,19 +56,22 @@ defmodule EhKsef.StructsTest do
   describe "EhKsef.Auth.Operation" do
     test "rejects a response with no token" do
       assert {:error, %EhKsef.Error{message: message}} =
-               Operation.from_api(%{"referenceNumber" => "r", "authenticationToken" => %{}})
+               EhKsef.Auth.Operation.from_api(%{
+                 "referenceNumber" => "r",
+                 "authenticationToken" => %{}
+               })
 
       assert message =~ "no token"
     end
 
     test "rejects a response with no reference number" do
       assert {:error, %EhKsef.Error{}} =
-               Operation.from_api(%{"authenticationToken" => %{"token" => "t"}})
+               EhKsef.Auth.Operation.from_api(%{"authenticationToken" => %{"token" => "t"}})
     end
 
     test "tolerates a missing validUntil" do
-      assert {:ok, %Operation{valid_until: nil}} =
-               Operation.from_api(%{
+      assert {:ok, %EhKsef.Auth.Operation{valid_until: nil}} =
+               EhKsef.Auth.Operation.from_api(%{
                  "referenceNumber" => "r",
                  "authenticationToken" => %{"token" => "t"}
                })
@@ -377,6 +391,302 @@ defmodule EhKsef.StructsTest do
         assert is_binary(params["systemCode"])
         assert is_binary(params["schemaVersion"])
       end
+    end
+  end
+
+  describe "EhKsef.Permissions.Identifier" do
+    test "an identifier with no type is absent, not a struct with holes" do
+      assert Identifier.from_api(%{"value" => "5265877635"}) == nil
+      assert Identifier.from_api(%{}) == nil
+      assert Identifier.from_api("5265877635") == nil
+    end
+
+    test "a valueless type keeps its type and a nil value" do
+      assert Identifier.from_api(%{"type" => "AllPartners"}) ==
+               %Identifier{type: :all_partners, value: nil}
+
+      assert Identifier.from_api(%{"type" => "System"}) ==
+               %Identifier{type: :system, value: nil}
+    end
+
+    test "an unrecognized type is carried, not dropped, and creates no atom" do
+      before = :erlang.system_info(:atom_count)
+
+      assert Identifier.from_api(%{"type" => "Martian", "value" => "x"}) ==
+               %Identifier{type: {:unknown, "Martian"}, value: "x"}
+
+      assert :erlang.system_info(:atom_count) == before
+    end
+
+    test "refuses to render an unknown type rather than sending a guess" do
+      assert_raise KeyError, fn ->
+        Identifier.to_params(%Identifier{type: {:unknown, "Martian"}, value: "x"})
+      end
+    end
+
+    test "round-trips every type it can construct" do
+      for type <- Identifier.types() do
+        identifier =
+          case type do
+            :all_partners -> Identifier.all_partners()
+            :system -> Identifier.system()
+            other -> struct!(Identifier, type: other, value: "v")
+          end
+
+        params = Identifier.to_params(identifier)
+
+        assert Identifier.from_api(params) == identifier
+      end
+    end
+  end
+
+  describe "EhKsef.Permissions.PersonalGrant" do
+    test "keeps the id and tolerates everything else being absent" do
+      assert {:ok, grant} = PersonalGrant.from_api(%{"id" => "abc"})
+
+      assert grant.id == "abc"
+      assert grant.scope == nil
+      assert grant.state == nil
+      assert grant.context == nil
+      assert grant.person_details == nil
+      # Not `nil`: a permission is not delegable until KSeF says it is.
+      assert grant.can_delegate? == false
+    end
+
+    test "an unusable startDate is nil rather than a crash" do
+      assert {:ok, grant} = PersonalGrant.from_api(%{"id" => "abc", "startDate" => "yesterday"})
+
+      assert grant.start_date == nil
+    end
+
+    test "canDelegate is only true when KSeF says true" do
+      for value <- [nil, false, "true", 1] do
+        assert {:ok, grant} = PersonalGrant.from_api(%{"id" => "abc", "canDelegate" => value})
+        refute grant.can_delegate?
+      end
+
+      assert {:ok, grant} = PersonalGrant.from_api(%{"id" => "abc", "canDelegate" => true})
+      assert grant.can_delegate?
+    end
+
+    test "refuses a grant with no id, since it could never be revoked" do
+      assert {:error, error} = PersonalGrant.from_api(%{"permissionScope" => "InvoiceRead"})
+      assert error.kind == :api
+      assert error.raw == %{"permissionScope" => "InvoiceRead"}
+
+      assert {:error, _error} = PersonalGrant.from_api(%{"id" => nil})
+    end
+  end
+
+  describe "EhKsef.Permissions.PersonDetails" do
+    test "decodes the fields only a person with no NIP or PESEL carries" do
+      details =
+        PersonDetails.from_api(%{
+          "subjectDetailsType" => "PersonByFingerprintWithoutIdentifier",
+          "firstName" => "Jan",
+          "lastName" => "Nowak",
+          "birthDate" => "1988-10-23",
+          "idDocument" => %{"type" => "Passport", "number" => "ZS1234567", "country" => "PL"}
+        })
+
+      assert details.kind == :person_by_fingerprint_without_identifier
+      assert details.birth_date == ~D[1988-10-23]
+      assert details.id_document.number == "ZS1234567"
+      assert details.identifier == nil
+    end
+
+    test "an unusable birth date is nil rather than a crash" do
+      details = PersonDetails.from_api(%{"birthDate" => "not a date"})
+
+      assert details.birth_date == nil
+    end
+
+    test "full_name/1 copes with either half missing" do
+      assert PersonDetails.full_name(%PersonDetails{first_name: "Anna"}) == "Anna"
+      assert PersonDetails.full_name(%PersonDetails{last_name: "Kowalska"}) == "Kowalska"
+      assert PersonDetails.full_name(%PersonDetails{}) == nil
+    end
+
+    test "an unrecognized subject kind is carried" do
+      details = PersonDetails.from_api(%{"subjectDetailsType" => "PersonByTelepathy"})
+
+      assert details.kind == {:unknown, "PersonByTelepathy"}
+    end
+  end
+
+  describe "EhKsef.Permissions.EntityDetails" do
+    test "carries the display name and the address" do
+      details =
+        EntityDetails.from_api(%{
+          "subjectDetailsType" => "EntityByFingerprint",
+          "fullName" => "Acme sp. z o.o.",
+          "address" => "ul. Testowa 1, 00-001 Warszawa"
+        })
+
+      assert details.kind == :entity_by_fingerprint
+      assert details.full_name == "Acme sp. z o.o."
+      assert details.address == "ul. Testowa 1, 00-001 Warszawa"
+    end
+  end
+
+  describe "EhKsef.Permissions.Operation" do
+    test "a revocation response carries a reference number and no status yet" do
+      assert {:ok, operation} = Operation.from_api(%{"referenceNumber" => "ref"})
+
+      assert operation.status_code == nil
+      refute Operation.settled?(operation)
+      refute Operation.successful?(operation)
+    end
+
+    test "refuses a response with no reference number" do
+      assert {:error, error} = Operation.from_api(%{})
+      assert error.kind == :api
+    end
+
+    test "settled? and successful? part ways on a failure code" do
+      failed = %Operation{reference_number: "ref", status_code: 440}
+
+      assert Operation.settled?(failed)
+      refute Operation.successful?(failed)
+    end
+
+    test "status details are always a list" do
+      assert {:ok, operation} =
+               Operation.status_from_api(%{"status" => %{"code" => 400}}, "ref")
+
+      assert operation.status_details == []
+
+      assert {:ok, wrapped} =
+               Operation.status_from_api(
+                 %{"status" => %{"code" => 400, "details" => "one thing"}},
+                 "ref"
+               )
+
+      assert wrapped.status_details == ["one thing"]
+    end
+  end
+
+  describe "EhKsef.Permissions.EntityGrant and PersonGrant" do
+    test "both refuse a grant with no id" do
+      for module <- [EntityGrant, PersonGrant] do
+        assert {:error, error} = module.from_api(%{"permissionScope" => "InvoiceRead"})
+        assert error.kind == :api
+        assert error.message =~ "no `id`"
+      end
+    end
+
+    test "both tolerate everything but the id being absent" do
+      for module <- [EntityGrant, PersonGrant] do
+        assert {:ok, grant} = module.from_api(%{"id" => "abc"})
+
+        assert grant.id == "abc"
+        assert grant.scope == nil
+        assert grant.context == nil
+        assert grant.can_delegate? == false
+      end
+    end
+
+    test "an entity grant has no state field at all, by design" do
+      assert {:ok, grant} = EntityGrant.from_api(%{"id" => "abc", "permissionState" => "Active"})
+
+      # KSeF does not send one here, so there is nothing to hold it. A field that
+      # were always nil would be indistinguishable from an omitted real value.
+      refute Map.has_key?(grant, :state)
+    end
+
+    test "a person grant carries the author an entity grant does not" do
+      assert {:ok, grant} =
+               PersonGrant.from_api(%{
+                 "id" => "abc",
+                 "authorIdentifier" => %{"type" => "Nip", "value" => "5265877635"}
+               })
+
+      assert grant.author == %Identifier{type: :nip, value: "5265877635"}
+    end
+  end
+
+  describe "EhKsef.Permissions.EntityDetails tolerance" do
+    test "is absent rather than an empty struct when KSeF omits it" do
+      assert EntityDetails.from_api(nil) == nil
+      assert EntityDetails.from_api("Acme") == nil
+    end
+
+    test "an unrecognized entity kind is carried" do
+      details = EntityDetails.from_api(%{"subjectDetailsType" => "EntityByVibes"})
+
+      assert details.kind == {:unknown, "EntityByVibes"}
+    end
+  end
+
+  describe "EhKsef.Permissions.Page as an Enumerable" do
+    alias EhKsef.Permissions.Page, as: PermissionsPage
+
+    setup do
+      {:ok, page} =
+        PermissionsPage.from_api(
+          %{"permissions" => [%{"id" => "a"}, %{"id" => "b"}], "hasMore" => true},
+          "permissions",
+          &PersonalGrant.from_api/1
+        )
+
+      {:ok, page: page}
+    end
+
+    test "counts, slices and tests membership over its items", %{page: page} do
+      assert Enum.count(page) == 2
+      assert Enum.map(page, & &1.id) == ["a", "b"]
+      assert Enum.slice(page, 1, 1) == [%PersonalGrant{id: "b"}]
+      assert Enum.member?(page, %PersonalGrant{id: "a"})
+      refute Enum.member?(page, %PersonalGrant{id: "z"})
+    end
+
+    test "reads the array under whichever key KSeF used" do
+      # The permissions family names this array three ways; the page does not care.
+      for key <- ["permissions", "authorizationGrants", "roles"] do
+        assert {:ok, page} =
+                 PermissionsPage.from_api(
+                   %{key => [%{"id" => "a"}]},
+                   key,
+                   &PersonalGrant.from_api/1
+                 )
+
+        assert length(page.items) == 1
+      end
+    end
+
+    test "only an explicit false ends the paging loop" do
+      for value <- [nil, false] do
+        assert {:ok, page} =
+                 PermissionsPage.from_api(
+                   %{"hasMore" => value},
+                   "permissions",
+                   &PersonalGrant.from_api/1
+                 )
+
+        refute page.has_more?
+      end
+
+      # Not a boolean, so KSeF is misbehaving — but guessing "no more pages" would
+      # drop rows silently, and guessing "more" costs one empty request.
+      assert {:ok, page} =
+               PermissionsPage.from_api(
+                 %{"hasMore" => "true"},
+                 "permissions",
+                 &PersonalGrant.from_api/1
+               )
+
+      assert page.has_more?
+    end
+
+    test "a single object where an array was expected is still decoded" do
+      assert {:ok, page} =
+               PermissionsPage.from_api(
+                 %{"permissions" => %{"id" => "a"}},
+                 "permissions",
+                 &PersonalGrant.from_api/1
+               )
+
+      assert length(page.items) == 1
     end
   end
 end

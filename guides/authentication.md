@@ -7,6 +7,8 @@ KSeF separates two ideas that are easy to conflate:
 
 An accountant with a personal qualified certificate authenticates as themselves and
 works in the context of each client's NIP. KSeF checks that a permission links the two.
+[Permissions](permissions.md) is about those links — how to see which of them exist,
+and why an accounting bureau needs two grants rather than one.
 
 ```elixir
 EhKsef.Context.nip("5265877635")

@@ -129,6 +129,7 @@ defmodule EhKsef.MixProject do
         "CONTRIBUTING.md",
         "LICENSE",
         "guides/authentication.md",
+        "guides/permissions.md",
         "guides/certificates.md",
         "guides/fetching-invoices.md",
         "guides/sending-invoices.md",
@@ -150,6 +151,7 @@ defmodule EhKsef.MixProject do
           EhKsef.Nip
         ],
         Authentication: ~r"^EhKsef\.(Auth|Session|Credential|Context|TokenStore)",
+        Permissions: ~r"^EhKsef\.Permissions",
         Certificates: ~r"^EhKsef\.Certificates",
         Invoices: ~r"^EhKsef\.(Invoice|Invoices|FormCode|QR)",
         Sending: ~r"^EhKsef\.(Sending|UPO)",
