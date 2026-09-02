@@ -6,9 +6,32 @@ defmodule EhKsef.Server.OpenAPI do
   [the official documentation](https://api.ksef.mf.gov.pl/docs/v2/index.html), a copy
   of which is bundled at `priv/openapi/ksef-v2.json`.
 
-  It is hand-maintained rather than generated, so it is worth saying plainly: if you
-  add a route to `EhKsef.Server.Router`, add it here too. A test asserts the two agree.
+  The document is assembled from `EhKsef.Server.OpenAPI.Registry`, which declares every
+  operation once, and `EhKsef.Server.OpenAPI.Schemas`, which describes every body. That
+  is what makes it worth generating a client from:
+
+      openapi-generator generate -i http://localhost:4000/openapi.json -g typescript-fetch
+
+  A test compares the registry against `EhKsef.Server.Router`'s routes in both
+  directions, so the document can neither omit a route nor invent one.
   """
+
+  alias EhKsef.Server.OpenAPI.{Registry, Schemas}
+
+  # The statuses the router actually produces, from `send_problem/3`, `status_for/1`
+  # and `authenticate/2`. Naming them individually beats `4XX`/`5XX`, which tells a
+  # generator nothing it can turn into typed error handling.
+  @error_responses %{
+    validation: {400, "The request body or parameters are not valid"},
+    unauthorized: {401, "The API key is missing or wrong, or KSeF rejected the session"},
+    forbidden: {403, "The KSeF session lacks the permission this call needs"},
+    not_found: {404, "No such route, or KSeF has no such resource"},
+    rate_limited: {429, "KSeF's rate limit was reached"},
+    misconfigured: {500, "The service is misconfigured and has no API key"},
+    upstream: {502, "KSeF returned an error this service does not translate further"},
+    session_unavailable: {503, "The service holds no usable KSeF session"},
+    timeout: {504, "KSeF did not answer in time"}
+  }
 
   @doc """
   Returns the OpenAPI 3.1 document as a map, ready to encode as JSON.
@@ -20,6 +43,13 @@ defmodule EhKsef.Server.OpenAPI do
       "3.1.0"
       iex> Map.has_key?(spec["paths"], "/v1/invoices/query")
       true
+
+  Every body carries a schema, which is what a generator needs:
+
+      iex> spec = EhKsef.Server.OpenAPI.spec()
+      iex> get_in(spec, ["paths", "/v1/certificates/limits", "get", "responses", "200",
+      ...>   "content", "application/json", "schema"])
+      %{"$ref" => "#/components/schemas/CertificateLimits"}
   """
   @spec spec() :: map()
   def spec do
@@ -35,7 +65,9 @@ defmodule EhKsef.Server.OpenAPI do
       "components" => %{
         "securitySchemes" => %{
           "bearer" => %{"type" => "http", "scheme" => "bearer"}
-        }
+        },
+        "schemas" => Schemas.all(),
+        "responses" => error_responses()
       },
       "security" => [%{"bearer" => []}],
       "paths" => paths()
@@ -51,79 +83,136 @@ defmodule EhKsef.Server.OpenAPI do
       true
   """
   @spec documented_paths() :: [String.t()]
-  def documented_paths, do: Map.keys(paths())
+  def documented_paths, do: Registry.operations() |> Enum.map(& &1.path) |> Enum.uniq()
+
+  @doc """
+  Returns the `Plug.Router` patterns this service documents.
+
+  Compared against the router's own source by a test. This is the `:route` form, not
+  the OpenAPI template, so the comparison needs no path rewriting to be meaningful.
+
+  ## Examples
+
+      iex> "/v1/invoices/:ksef_number" in EhKsef.Server.OpenAPI.documented_routes()
+      true
+  """
+  @spec documented_routes() :: [String.t()]
+  def documented_routes, do: Registry.operations() |> Enum.map(& &1.route) |> Enum.uniq()
+
+  @doc """
+  Returns the HTTP status one error kind is documented as producing.
+
+  ## Examples
+
+      iex> EhKsef.Server.OpenAPI.error_status(:session_unavailable)
+      503
+  """
+  @spec error_status(atom()) :: pos_integer()
+  def error_status(kind) do
+    {status, _description} = Map.fetch!(@error_responses, kind)
+    status
+  end
+
+  # --- Assembly --------------------------------------------------------------
 
   @spec paths() :: map()
   defp paths do
+    Registry.operations()
+    |> Enum.group_by(& &1.path)
+    |> Map.new(fn {path, operations} ->
+      {path, Map.new(operations, &{to_string(&1.method), operation(&1)})}
+    end)
+  end
+
+  @spec operation(Registry.operation()) :: map()
+  defp operation(declared) do
     %{
-      "/healthz" => %{
-        "get" => operation("Liveness check", security: false, response: "Service status")
-      },
-      "/openapi.json" => %{
-        "get" => operation("This document", security: false, response: "OpenAPI description")
-      },
-      "/v1/status" => %{
-        "get" => operation("The current KSeF session", response: "Session context and expiry")
-      },
-      "/v1/invoices/query" => %{
-        "post" =>
-          operation("Search invoice metadata",
-            body: "KSeF invoice query filters, in KSeF's own camelCase shape",
-            response: "A page of invoice metadata"
-          )
-      },
-      "/v1/invoices/{ksefNumber}" => %{
-        "get" => operation("Download one invoice", response: "The invoice XML")
-      },
-      "/v1/invoices" => %{
-        "post" =>
-          operation("Issue one invoice",
-            body: "The invoice XML",
-            response:
-              "Reference numbers, and — with ?wait=true — the KSeF number and UPO once accepted"
-          )
-      },
-      "/v1/invoices/exports" => %{
-        "post" =>
-          operation("Start an invoice export",
-            body: "KSeF invoice query filters",
-            response: "The export reference and the AES key needed to decrypt the package"
-          )
-      },
-      "/v1/invoices/exports/{reference}" => %{
-        "get" => operation("Export status", response: "Progress and, when ready, the part URLs")
-      },
-      "/v1/certificates" => %{
-        "get" => operation("List KSeF certificates", response: "Certificate metadata")
-      },
-      "/v1/certificates/limits" => %{
-        "get" =>
-          operation("Certificate allowances", response: "Remaining requests and certificates")
-      }
+      "operationId" => declared.id,
+      "summary" => declared.summary,
+      "description" => declared.description,
+      "responses" => responses(declared)
+    }
+    |> put_unless_empty("parameters", Enum.map(declared.parameters, &parameter/1))
+    |> put_unless_nil("requestBody", request_body(declared.request_body))
+    # An empty list overrides the document-level requirement, which is how OpenAPI
+    # spells "this one is public".
+    |> put_unless_nil("security", if(declared.public?, do: []))
+  end
+
+  @spec parameter(Registry.parameter()) :: map()
+  defp parameter(declared) do
+    %{
+      "name" => declared.name,
+      "in" => to_string(declared.in),
+      "required" => declared.required?,
+      "description" => declared.description,
+      "schema" => declared.schema
     }
   end
 
-  @spec operation(String.t(), keyword()) :: map()
-  defp operation(summary, opts) do
-    %{
-      "summary" => summary,
-      "responses" => %{
-        "200" => %{"description" => Keyword.get(opts, :response, "Success")},
-        "4XX" => %{"description" => "RFC 7807 Problem Details"},
-        "5XX" => %{"description" => "RFC 7807 Problem Details"}
-      }
-    }
-    |> maybe_put("security", if(Keyword.get(opts, :security, true), do: nil, else: []))
-    |> maybe_put("requestBody", request_body(Keyword.get(opts, :body)))
-  end
-
-  @spec request_body(String.t() | nil) :: map() | nil
+  @spec request_body(Registry.request_body() | nil) :: map() | nil
   defp request_body(nil), do: nil
 
-  defp request_body(description),
-    do: %{"required" => true, "description" => description}
+  defp request_body(declared) do
+    %{
+      "required" => declared.required?,
+      "description" => declared.description,
+      "content" => %{declared.media_type => content(declared)}
+    }
+  end
 
-  @spec maybe_put(map(), String.t(), term()) :: map()
-  defp maybe_put(map, _key, nil), do: map
-  defp maybe_put(map, key, value), do: Map.put(map, key, value)
+  @spec responses(Registry.operation()) :: map()
+  defp responses(declared) do
+    successes =
+      Map.new(declared.responses, fn {status, response} ->
+        {to_string(status),
+         %{
+           "description" => response.description,
+           "content" => %{response.media_type => %{"schema" => schema(response.schema)}}
+         }}
+      end)
+
+    Enum.reduce(declared.errors, successes, fn kind, acc ->
+      {status, _description} = Map.fetch!(@error_responses, kind)
+      Map.put(acc, to_string(status), %{"$ref" => "#/components/responses/#{kind}"})
+    end)
+  end
+
+  @spec error_responses() :: map()
+  defp error_responses do
+    Map.new(@error_responses, fn {kind, {_status, description}} ->
+      {to_string(kind),
+       %{
+         "description" => description,
+         "content" => %{
+           "application/problem+json" => %{
+             "schema" => %{"$ref" => "#/components/schemas/Problem"}
+           }
+         }
+       }}
+    end)
+  end
+
+  @spec content(Registry.request_body()) :: map()
+  defp content(declared) do
+    %{"schema" => schema(declared.schema)}
+    |> put_unless_nil("example", Map.get(declared, :example))
+  end
+
+  @spec schema(Registry.schema_ref()) :: map()
+  defp schema({:ref, name}) do
+    # Fails loudly at build time rather than serving a dangling `$ref`.
+    _exists = Schemas.fetch!(name)
+    %{"$ref" => "#/components/schemas/#{name}"}
+  end
+
+  defp schema(inline) when is_map(inline), do: inline
+
+  @spec put_unless_nil(map(), String.t(), term()) :: map()
+  defp put_unless_nil(map, _key, nil), do: map
+  defp put_unless_nil(map, key, value), do: Map.put(map, key, value)
+
+  @spec put_unless_empty(map(), String.t(), list()) :: map()
+  defp put_unless_empty(map, _key, []), do: map
+  defp put_unless_empty(map, key, value), do: Map.put(map, key, value)
 end

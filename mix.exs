@@ -17,7 +17,12 @@ defmodule EhKsef.MixProject do
       test_coverage: [
         summary: [threshold: 85],
         # `mix eh_ksef.server` is developer tooling that blocks forever by design.
-        ignore_modules: [Mix.Tasks.EhKsef.Server, Mix.Tasks.EhKsef.CheckEndpoints]
+        ignore_modules: [
+          Mix.Tasks.EhKsef.Server,
+          Mix.Tasks.EhKsef.CheckEndpoints,
+          Mix.Tasks.EhKsef.Openapi,
+          Mix.Tasks.EhKsef.Gen
+        ]
       ],
       dialyzer: dialyzer(),
       name: "EhKsef",
@@ -40,6 +45,9 @@ defmodule EhKsef.MixProject do
   end
 
   defp elixirc_paths(:test), do: ["lib", "test/support"]
+  # The code generator is a development tool. It is not compiled into the released
+  # library and `package.files` does not ship it.
+  defp elixirc_paths(:dev), do: ["lib", "gen"]
   defp elixirc_paths(_), do: ["lib"]
 
   defp deps do
@@ -127,7 +135,15 @@ defmodule EhKsef.MixProject do
       ],
       groups_for_extras: [Guides: ~r"guides/"],
       groups_for_modules: [
-        Core: [EhKsef, EhKsef.Config, EhKsef.Error, EhKsef.Limits, EhKsef.Types, EhKsef.Telemetry],
+        Core: [
+          EhKsef,
+          EhKsef.Config,
+          EhKsef.Error,
+          EhKsef.Limits,
+          EhKsef.OpenAPI,
+          EhKsef.Types,
+          EhKsef.Telemetry
+        ],
         Authentication: ~r"^EhKsef\.(Auth|Session|Credential|TokenStore)",
         Certificates: ~r"^EhKsef\.Certificates",
         Invoices: ~r"^EhKsef\.(Invoice|Invoices)",

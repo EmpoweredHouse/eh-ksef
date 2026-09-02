@@ -7,10 +7,16 @@ defmodule Mix.Tasks.EhKsef.CheckEndpoints do
       mix eh_ksef.check_endpoints
       mix eh_ksef.check_endpoints --missing
 
-  The comparison is against `priv/openapi/ksef-v2.json`, the official description
-  bundled with the library. Implemented endpoints are found by scanning `lib/` for the
+  The endpoint list comes from `EhKsef.OpenAPI`, which is generated from
+  `priv/openapi/ksef-v2.json`. Implemented endpoints are found by scanning `lib/` for the
   paths passed to `EhKsef.HTTP.Request` — crude, but it cannot drift from the code the
   way a hand-maintained list would.
+
+  Some files under `lib/` contain KSeF paths as *data* rather than as calls:
+  `EhKsef.OpenAPI` is the endpoint table itself, and `EhKsef.Server.*` serves the
+  headless service's own routes. Scanning them would report every endpoint as
+  implemented, so they are skipped. `@excluded_paths` is the list, and it is the first
+  thing to check if this task ever reports suspiciously complete coverage.
 
   It exists so the coverage table in the README stays honest, and so a schema revision
   that adds endpoints is visible rather than silently unimplemented.
@@ -23,7 +29,11 @@ defmodule Mix.Tasks.EhKsef.CheckEndpoints do
 
   use Mix.Task
 
-  @spec_path "priv/openapi/ksef-v2.json"
+  # Files that mention KSeF paths without calling them. See the moduledoc.
+  @excluded_paths [
+    "lib/eh_ksef/open_api.ex",
+    "lib/eh_ksef/server/"
+  ]
 
   @impl Mix.Task
   @spec run([String.t()]) :: :ok
@@ -38,12 +48,24 @@ defmodule Mix.Tasks.EhKsef.CheckEndpoints do
     missing = spec_paths -- covered
 
     if opts[:json] do
-      Mix.shell().info(Jason.encode!(%{covered: covered, missing: missing}))
+      Mix.shell().info(json(%{"covered" => Enum.sort(covered), "missing" => Enum.sort(missing)}))
     else
       report(covered, missing, opts)
     end
 
     :ok
+  end
+
+  # A tiny encoder, so `--json` does not reintroduce a dependency on the optional
+  # `:jason` for output this simple.
+  @spec json(%{String.t() => [String.t()]}) :: String.t()
+  defp json(payload) do
+    body =
+      Enum.map_join(payload, ",", fn {key, values} ->
+        ~s("#{key}":[) <> Enum.map_join(values, ",", &~s("#{&1}")) <> "]"
+      end)
+
+    "{" <> body <> "}"
   end
 
   @spec report([String.t()], [String.t()], keyword()) :: :ok
@@ -62,15 +84,11 @@ defmodule Mix.Tasks.EhKsef.CheckEndpoints do
     :ok
   end
 
+  # Taken from the generated table rather than by re-parsing 600 KB of JSON — which also
+  # means this task no longer depends on `:jason`, an optional dependency.
   @spec spec_paths() :: [String.t()]
   defp spec_paths do
-    case File.read(@spec_path) do
-      {:ok, contents} ->
-        contents |> Jason.decode!() |> Map.fetch!("paths") |> Map.keys()
-
-      {:error, reason} ->
-        Mix.raise("could not read #{@spec_path}: #{:file.format_error(reason)}")
-    end
+    EhKsef.OpenAPI.operations() |> Enum.map(& &1.path) |> Enum.uniq()
   end
 
   # Scans `lib/` for the request paths the library builds. It looks for any string
@@ -82,6 +100,7 @@ defmodule Mix.Tasks.EhKsef.CheckEndpoints do
   @spec implemented_paths() :: [[String.t()]]
   defp implemented_paths do
     Path.wildcard("lib/**/*.ex")
+    |> Enum.reject(&String.starts_with?(&1, @excluded_paths))
     |> Enum.flat_map(fn file ->
       file
       |> File.read!()

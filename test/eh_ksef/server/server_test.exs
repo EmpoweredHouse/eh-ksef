@@ -5,10 +5,9 @@ defmodule EhKsef.ServerTest do
   import Plug.Test
 
   doctest EhKsef.Server
-  doctest EhKsef.Server.OpenAPI
   doctest EhKsef.Server.Params
 
-  alias EhKsef.Server.{OpenAPI, Params, Router}
+  alias EhKsef.Server.{Params, Router}
 
   @api_key "test-api-key"
 
@@ -115,8 +114,11 @@ defmodule EhKsef.ServerTest do
         |> call(opts)
 
       assert conn.status == 200
-      assert %{"invoices" => [invoice], "hasMore" => false} = Jason.decode!(conn.resp_body)
-      assert invoice["ksef_number"] == "5265877635-20260901-01ABCDEF1234-7A"
+
+      assert %{"invoices" => [invoice], "hasMore" => false, "truncated" => false} =
+               Jason.decode!(conn.resp_body)
+
+      assert invoice["ksefNumber"] == "5265877635-20260901-01ABCDEF1234-7A"
     end
 
     test "falls back to the default paging when the value is not a number", %{opts: opts} do
@@ -287,6 +289,129 @@ defmodule EhKsef.ServerTest do
     end
   end
 
+  describe "API reference" do
+    setup do
+      Application.put_env(:eh_ksef, EhKsef.Server, docs: true)
+      on_exit(fn -> Application.delete_env(:eh_ksef, EhKsef.Server) end)
+    end
+
+    test "is served unauthenticated, and loads nothing from a third party", %{opts: opts} do
+      conn = call(conn(:get, "/docs"), opts)
+
+      assert conn.status == 200
+      assert ["text/html" <> _charset] = Conn.get_resp_header(conn, "content-type")
+
+      # The whole reason the renderer is vendored: an operator's browser must not have
+      # to reach a CDN, and the policy has to actually say so.
+      assert [csp] = Conn.get_resp_header(conn, "content-security-policy")
+      assert csp =~ "script-src 'self'"
+      refute csp =~ "http"
+
+      refute conn.resp_body =~ "https://"
+      assert conn.resp_body =~ ~s(spec-url="/openapi.json")
+    end
+
+    test "serves the renderer from this host", %{opts: opts} do
+      conn = call(conn(:get, "/docs/redoc.standalone.js"), opts)
+
+      assert conn.status == 200
+      assert ["application/javascript" <> _charset] = Conn.get_resp_header(conn, "content-type")
+    end
+
+    test "is 404 with a Problem body when not enabled", %{opts: opts} do
+      Application.put_env(:eh_ksef, EhKsef.Server, docs: false)
+
+      conn = call(conn(:get, "/docs"), opts)
+
+      assert conn.status == 404
+      assert ["application/problem+json" <> _charset] = Conn.get_resp_header(conn, "content-type")
+      assert %{"title" => "not_found", "detail" => detail} = Jason.decode!(conn.resp_body)
+      assert detail =~ "docs: true"
+    end
+  end
+
+  describe "response casing" do
+    # The library models KSeF in Elixir's idiom; `Map.from_struct/1` used to leak that
+    # into the body, so one API served both `hasMore` and `can_request?`. Every response
+    # now goes through `EhKsef.Server.View`, and this is what holds it there.
+    defp assert_camel_case(%{} = map) do
+      for {key, value} <- map do
+        refute String.contains?(key, "_"), "#{key} is not camelCase"
+        refute String.ends_with?(key, "?"), "#{key} still carries a question mark"
+        assert_camel_case(value)
+      end
+    end
+
+    defp assert_camel_case(list) when is_list(list), do: Enum.each(list, &assert_camel_case/1)
+    defp assert_camel_case(_scalar), do: :ok
+
+    test "every key the session route emits is camelCase", %{opts: opts} do
+      conn = conn(:get, "/v1/status") |> authorized() |> call(opts)
+
+      assert conn.status == 200
+      body = Jason.decode!(conn.resp_body)
+      assert_camel_case(body)
+      assert %{"accessTokenValidUntil" => _at, "context" => %{"type" => "nip"}} = body
+    end
+
+    test "every key the certificate limits route emits is camelCase", %{opts: opts} do
+      stub_with(fn upstream ->
+        assert upstream.request_path == "/v2/certificates/limits"
+
+        Req.Test.json(upstream, %{
+          "canRequest" => true,
+          "enrollment" => %{"remaining" => 8, "limit" => 10},
+          "certificate" => %{"remaining" => 2, "limit" => 3}
+        })
+      end)
+
+      conn = conn(:get, "/v1/certificates/limits") |> authorized() |> call(opts)
+
+      assert conn.status == 200
+      body = Jason.decode!(conn.resp_body)
+      assert_camel_case(body)
+      assert %{"canRequest" => true, "enrollment" => %{"remaining" => 8}} = body
+    end
+
+    test "nested invoice metadata is camelCase, and amounts keep their precision",
+         %{opts: opts} do
+      stub_with(fn upstream ->
+        Req.Test.json(upstream, %{
+          "invoices" => [
+            %{
+              "ksefNumber" => "5265877635-20260901-01ABCDEF1234-7A",
+              "isSelfInvoicing" => true,
+              "netAmount" => 1234.56
+            }
+          ],
+          "hasMore" => false,
+          "isTruncated" => false
+        })
+      end)
+
+      body =
+        Jason.encode!(%{
+          "subjectType" => "Subject2",
+          "dateRange" => %{"dateType" => "PermanentStorage", "from" => "2026-08-01T00:00:00Z"}
+        })
+
+      conn =
+        conn(:post, "/v1/invoices/query", body)
+        |> Conn.put_req_header("content-type", "application/json")
+        |> authorized()
+        |> call(opts)
+
+      assert conn.status == 200
+      decoded = Jason.decode!(conn.resp_body)
+      assert_camel_case(decoded)
+
+      assert %{"invoices" => [invoice]} = decoded
+      assert invoice["selfInvoicing"] == true
+      # A Decimal, so money is a JSON string rather than a float that rounds.
+      assert invoice["netAmount"] == "1234.56"
+    end
+  end
+
   describe "OpenAPI description" do
     test "is served unauthenticated and describes this service", %{opts: opts} do
       conn = call(conn(:get, "/openapi.json"), opts)
@@ -297,23 +422,23 @@ defmodule EhKsef.ServerTest do
       assert spec["info"]["version"] == EhKsef.version()
     end
 
-    test "documents every route the router serves" do
-      # The description is hand-maintained, so this is what keeps it honest.
-      # Plug.Router exposes no route introspection, so the routes are read from
-      # the source — crude, but impossible to forget to update.
-      router_paths =
-        "lib/eh_ksef/server/router.ex"
-        |> File.read!()
-        |> then(&Regex.scan(~r/^\s*(?:get|post|put|delete)\s+"([^"]+)"/m, &1))
-        |> Enum.map(fn [_all, path] -> to_openapi_path(path) end)
-        |> MapSet.new()
+    test "carries the schemas a client generator needs", %{opts: opts} do
+      # Without these the document is a list of paths and a generator emits methods
+      # that take and return nothing.
+      conn = call(conn(:get, "/openapi.json"), opts)
+      spec = Jason.decode!(conn.resp_body)
 
-      documented = MapSet.new(OpenAPI.documented_paths())
+      assert %{"Problem" => _problem, "InvoicePage" => _page} = spec["components"]["schemas"]
 
-      assert MapSet.size(router_paths) > 5, "no routes were found in the router source"
-
-      assert MapSet.subset?(router_paths, documented),
-             "undocumented routes: #{inspect(MapSet.difference(router_paths, documented))}"
+      assert get_in(spec, [
+               "paths",
+               "/v1/invoices/query",
+               "post",
+               "requestBody",
+               "content",
+               "application/json",
+               "schema"
+             ]) == %{"$ref" => "#/components/schemas/InvoiceQueryRequest"}
     end
   end
 
@@ -391,21 +516,5 @@ defmodule EhKsef.ServerTest do
 
       assert message =~ ":nip"
     end
-  end
-
-  # Plug spells a path parameter `:ksef_number`; OpenAPI spells it `{ksefNumber}`.
-  defp to_openapi_path(path) do
-    path
-    |> String.split("/")
-    |> Enum.map_join("/", fn
-      ":" <> name -> "{#{camelize(name)}}"
-      segment -> segment
-    end)
-  end
-
-  defp camelize(name) do
-    [first | rest] = String.split(name, "_")
-
-    Enum.join([first | Enum.map(rest, &String.capitalize/1)])
   end
 end

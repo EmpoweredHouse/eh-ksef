@@ -24,6 +24,31 @@ defmodule EhKsef.Server.Params do
   }
 
   @doc """
+  The `subjectType` values this service accepts, in KSeF's own spelling.
+
+  `EhKsef.Server.OpenAPI.Schemas` publishes these as the enum in the request schema, so
+  the documented contract and the accepted values cannot drift apart.
+
+  ## Examples
+
+      iex> "Subject2" in EhKsef.Server.Params.subject_types()
+      true
+  """
+  @spec subject_types() :: [String.t()]
+  def subject_types, do: Map.keys(@subject_types)
+
+  @doc """
+  The `dateRange.dateType` values this service accepts, in KSeF's own spelling.
+
+  ## Examples
+
+      iex> "PermanentStorage" in EhKsef.Server.Params.date_types()
+      true
+  """
+  @spec date_types() :: [String.t()]
+  def date_types, do: Map.keys(@date_types)
+
+  @doc """
   Builds `EhKsef.Invoices.Query` filters from a JSON body.
 
   Expects KSeF's own shape:

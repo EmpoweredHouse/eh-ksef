@@ -82,6 +82,14 @@ jobs:
         if: matrix.strict
         run: mix eh_ksef.check_endpoints
 
+      - name: OpenAPI description is up to date
+        if: matrix.strict
+        run: mix eh_ksef.openapi --check
+
+      - name: Generated code is up to date
+        if: matrix.strict
+        run: MIX_ENV=dev mix eh_ksef.gen --check
+
   dialyzer:
     name: Dialyzer
     runs-on: ubuntu-24.04

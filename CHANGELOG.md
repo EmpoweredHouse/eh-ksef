@@ -9,6 +9,28 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - Initial project scaffolding.
+- `EhKsef.Server.OpenAPI` now publishes a complete OpenAPI 3.1 description: every request
+  and response carries a JSON Schema, parameters and media types are declared, and error
+  responses name concrete status codes rather than `4XX`/`5XX`. `openapi-generator` and
+  `openapi-typescript` produce a usable typed client from it. The document is assembled
+  from `EhKsef.Server.OpenAPI.Registry`, and a test compares it against the router's
+  routes in both directions.
+- `mix eh_ksef.openapi` writes that description to `priv/openapi/eh-ksef-server.json`,
+  which is committed so contract changes appear in review. `--check` fails on drift, and
+  CI runs it.
+- `GET /docs` renders the description as a browsable reference. The renderer is vendored
+  in `priv/docs` and served from the service, so it works with no outbound network access
+  and no third-party request from an operator's browser. Off by default; enable with
+  `config :eh_ksef, EhKsef.Server, docs: true`.
+- `EhKsef.Server.Validate` checks requests against the published description before they
+  reach KSeF, rendering failures as RFC 7807 documents that name the offending field.
+  `EhKsef.Server.Params` remains authoritative for semantic rules.
+- `EhKsef.OpenAPI` — the KSeF API v2 endpoint table, generated from the bundled
+  description by `mix eh_ksef.gen`: every operation's method, path, tag, KSeF summary, a
+  derived documentation link, and the request limits KSeF publishes for it. A test
+  asserts every documentation link written by hand in `lib/` is one the table also
+  derives, so a KSeF revision that moves an operation cannot leave a stale link behind.
+  The generator lives in `gen/`, is compiled only in `:dev`, and is not shipped.
 - `EhKsef.Types`, `EhKsef.Limits` and `EhKsef.Error` — shared types, documented protocol
   limits, and a single normalized error type covering RFC 7807 Problem Details,
   the legacy `exception` envelope, in-body `status.code` failures, HTML
@@ -96,3 +118,21 @@ All notable changes to this project are documented here. The format follows
 34 of the 59 endpoints in KSeF API v2. Authentication, certificates, fetching and
 sending are complete; permissions, KSeF token management, Peppol and rate limits
 are not yet wrapped.
+
+### Changed
+
+- The headless service now renders every response in camelCase. `Map.from_struct/1`
+  previously leaked Elixir's spelling, so one API served both `hasMore` and
+  `can_request?`, and a generated client carried a `self_invoicing?` property. Requests
+  were already camelCase, so both directions now match. Amounts are decimal strings
+  rather than JSON numbers, so money is never rounded by a float.
+- `POST /v1/invoices` rejects a `formCode` or `wait` value outside the documented set.
+  An unrecognised `formCode` previously fell back to `FA(3)` in silence — issuing a legal
+  document under a schema the caller had not asked for. `pageSize` and `pageOffset` keep
+  their existing leniency and still fall back to the default.
+- Malformed JSON is answered with an RFC 7807 document rather than `Plug.Parsers`' own
+  error body, so every 4xx matches what the description promises.
+- `mix eh_ksef.check_endpoints` takes its endpoint list from `EhKsef.OpenAPI` rather than
+  re-parsing the bundled JSON, and so no longer uses the optional `:jason` dependency at
+  all. It skips files that mention KSeF paths as data rather than calling them — without
+  that, the generated table would have made it report every endpoint as implemented.

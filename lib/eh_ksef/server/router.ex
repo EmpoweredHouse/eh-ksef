@@ -14,6 +14,8 @@ if Code.ensure_loaded?(Plug.Router) do
     | --- | --- | --- | --- |
     | `GET` | `/healthz` | — | — |
     | `GET` | `/openapi.json` | — | — |
+    | `GET` | `/docs` | — | — |
+    | `GET` | `/docs/redoc.standalone.js` | — | — |
     | `GET` | `/v1/status` | `EhKsef.Session.Server.session/1` | — |
     | `POST` | `/v1/invoices/query` | `EhKsef.Invoices.query_metadata/4` | `POST /invoices/query/metadata` |
     | `GET` | `/v1/invoices/:ksef_number` | `EhKsef.Invoices.get/3` | `GET /invoices/ksef/{ksefNumber}` |
@@ -23,13 +25,19 @@ if Code.ensure_loaded?(Plug.Router) do
     | `GET` | `/v1/certificates` | `EhKsef.Certificates.query/3` | `POST /certificates/query` |
     | `GET` | `/v1/certificates/limits` | `EhKsef.Certificates.limits/2` | `GET /certificates/limits` |
 
-    `/healthz` and `/openapi.json` are unauthenticated so a load balancer can probe the
-    service and a client can generate stubs. Everything else requires
-    `Authorization: Bearer <api_key>`, and `EhKsef.Server.Endpoint` refuses to start
-    without one.
+    `/healthz`, `/openapi.json` and the `/docs` pair are unauthenticated, so a load
+    balancer can probe the service, a client can generate stubs, and a browser — which
+    cannot send a bearer header when following a link — can read the reference. `/docs`
+    additionally requires `config :eh_ksef, EhKsef.Server, docs: true`.
+
+    Everything else requires `Authorization: Bearer <api_key>`, and
+    `EhKsef.Server.Endpoint` refuses to start without one.
     """
 
     use Plug.Router
+    # `Plug.Parsers` raises on malformed JSON, and the default rendering is not
+    # problem+json — which the description says every 4xx is.
+    use Plug.ErrorHandler
 
     plug :match
     plug :authenticate
@@ -39,6 +47,10 @@ if Code.ensure_loaded?(Plug.Router) do
       json_decoder: Jason,
       pass: ["*/*"],
       body_reader: {__MODULE__, :read_body, []}
+
+    # After :authenticate, so an unauthenticated bad request is a 401 rather than a
+    # 400 that tells an anonymous caller what the body should have looked like.
+    plug EhKsef.Server.Validate
 
     plug :dispatch
 
@@ -83,11 +95,27 @@ if Code.ensure_loaded?(Plug.Router) do
       send_json(conn, 200, EhKsef.Server.OpenAPI.spec())
     end
 
+    get "/docs" do
+      if EhKsef.Server.Docs.enabled?() do
+        EhKsef.Server.Docs.render(conn)
+      else
+        send_problem(conn, docs_disabled(), 404)
+      end
+    end
+
+    get "/docs/redoc.standalone.js" do
+      if EhKsef.Server.Docs.enabled?() do
+        EhKsef.Server.Docs.render_asset(conn)
+      else
+        send_problem(conn, docs_disabled(), 404)
+      end
+    end
+
     get "/v1/status" do
       with_session(conn, fn _config, session ->
         {:ok,
          %{
-           context: session.context && Map.from_struct(session.context),
+           context: session.context,
            access_token_valid_until: session.access_token_valid_until,
            reference_number: session.reference_number
          }}
@@ -96,28 +124,18 @@ if Code.ensure_loaded?(Plug.Router) do
 
     post "/v1/invoices/query" do
       with_session(conn, fn config, session ->
-        with {:ok, filters} <- EhKsef.Server.Params.query_filters(conn.body_params),
-             {:ok, page} <-
-               EhKsef.Invoices.query_metadata(config, session, filters,
-                 page_offset: integer_param(conn.body_params, "pageOffset", 0),
-                 page_size: integer_param(conn.body_params, "pageSize", 100)
-               ) do
-          {:ok,
-           %{
-             invoices: Enum.map(page.invoices, &Map.from_struct/1),
-             hasMore: page.has_more?,
-             isTruncated: page.truncated?,
-             permanentStorageHwmDate: page.permanent_storage_hwm_date
-           }}
+        with {:ok, filters} <- EhKsef.Server.Params.query_filters(conn.body_params) do
+          EhKsef.Invoices.query_metadata(config, session, filters,
+            page_offset: integer_param(conn.body_params, "pageOffset", 0),
+            page_size: integer_param(conn.body_params, "pageSize", 100)
+          )
         end
       end)
     end
 
     get "/v1/invoices/exports/:reference" do
       with_session(conn, fn config, session ->
-        with {:ok, export} <- EhKsef.Invoices.export_status(config, session, reference) do
-          {:ok, Map.from_struct(export)}
-        end
+        EhKsef.Invoices.export_status(config, session, reference)
       end)
     end
 
@@ -130,7 +148,7 @@ if Code.ensure_loaded?(Plug.Router) do
           # store it. Returning it is the whole point of the endpoint.
           {:ok,
            %{
-             referenceNumber: export.reference_number,
+             reference_number: export.reference_number,
              encryption: %{
                key: Base.encode64(encryption.key),
                iv: Base.encode64(encryption.iv)
@@ -162,19 +180,14 @@ if Code.ensure_loaded?(Plug.Router) do
       with_session(conn, fn config, session ->
         with {:ok, certificates, has_more?} <- EhKsef.Certificates.query(config, session) do
           {:ok,
-           %{
-             certificates: Enum.map(certificates, &certificate_json/1),
-             hasMore: has_more?
-           }}
+           %{certificates: Enum.map(certificates, &certificate_json/1), has_more?: has_more?}}
         end
       end)
     end
 
     get "/v1/certificates/limits" do
       with_session(conn, fn config, session ->
-        with {:ok, limits} <- EhKsef.Certificates.limits(config, session) do
-          {:ok, Map.from_struct(limits)}
-        end
+        EhKsef.Certificates.limits(config, session)
       end)
     end
 
@@ -182,11 +195,25 @@ if Code.ensure_loaded?(Plug.Router) do
       send_problem(conn, EhKsef.Error.new(:not_found, "no such route"), 404)
     end
 
+    @impl Plug.ErrorHandler
+    @spec handle_errors(Plug.Conn.t(), map()) :: Plug.Conn.t()
+    def handle_errors(conn, %{reason: reason}) do
+      kind = if conn.status in 400..499, do: :validation, else: :server_error
+
+      send_problem(conn, EhKsef.Error.new(kind, message(reason)), conn.status || 500)
+    end
+
+    @spec message(term()) :: String.t()
+    defp message(%{__exception__: true} = exception), do: Exception.message(exception)
+    defp message(_other), do: "the request could not be processed"
+
     # --- Plugs --------------------------------------------------------------
 
     # `/healthz` so a load balancer can probe it, and `/openapi.json` because the
     # service's own contract is not a secret and clients need it to generate stubs.
-    @public_paths ["/healthz", "/openapi.json"]
+    # `/docs` and its renderer join them: a browser navigating to a page cannot send a
+    # bearer header, and the page is static HTML over a document that is already public.
+    @public_paths ["/healthz", "/openapi.json", "/docs", "/docs/redoc.standalone.js"]
 
     @doc false
     @spec authenticate(Plug.Conn.t(), keyword()) :: Plug.Conn.t()
@@ -225,6 +252,14 @@ if Code.ensure_loaded?(Plug.Router) do
 
     # --- Helpers ------------------------------------------------------------
 
+    @spec docs_disabled() :: EhKsef.Error.t()
+    defp docs_disabled do
+      EhKsef.Error.new(
+        :not_found,
+        "the API reference is not enabled; set `config :eh_ksef, EhKsef.Server, docs: true`"
+      )
+    end
+
     # `Plug.Parsers` stashes the body it read; anything it passed through is still
     # on the connection and has to be read now.
     @spec raw_body(Plug.Conn.t()) :: {Plug.Conn.t(), binary()}
@@ -254,7 +289,8 @@ if Code.ensure_loaded?(Plug.Router) do
     end
 
     @spec respond(Plug.Conn.t(), term()) :: Plug.Conn.t()
-    defp respond(conn, {:ok, payload}), do: send_json(conn, 200, payload)
+    defp respond(conn, {:ok, payload}),
+      do: send_json(conn, 200, EhKsef.Server.View.render(payload))
 
     defp respond(conn, {:xml, xml}) do
       conn
@@ -331,6 +367,8 @@ if Code.ensure_loaded?(Plug.Router) do
       end
     end
 
+    # The DER bytes are the certificate itself, not metadata about it; `/v1/certificates`
+    # is a listing, and `EhKsef.Certificates.retrieve/3` is how you fetch the material.
     @spec certificate_json(EhKsef.Certificates.Certificate.t()) :: map()
     defp certificate_json(certificate) do
       certificate

@@ -63,12 +63,26 @@ also maintained daily between 16:00 and 18:00 Polish time.
 ## Adding an endpoint
 
 1. Check the shape against `priv/openapi/ksef-v2.json`, which is the authoritative copy.
+   `EhKsef.OpenAPI.fetch/2` gives you the endpoint's summary, its documentation link and
+   its published rate limits without reading the JSON yourself.
 2. Add a struct for the response if it has one, with a `from_api/1` that tolerates
    absent fields — KSeF's responses vary by state.
-3. Add the function, its `@doc` with the endpoint link, and its `@spec`.
+3. Add the function, its `@doc` with the endpoint link, and its `@spec`. Take the link
+   from `EhKsef.OpenAPI.docs_url/2` rather than typing it — a test asserts every
+   hand-written link matches one the table derives.
 4. Test it against a `Req.Test` stub, asserting on what was *sent* as well as what came
    back.
 5. Update the coverage table in the README.
+
+## Updating the KSeF description
+
+Replace `priv/openapi/ksef-v2.json` by hand — never fetch it in CI, because a silent
+upstream change should not become a silent behaviour change — then run `mix eh_ksef.gen`
+and read the diff. Renamed operations, changed rate limits and new endpoints all show up
+there. `mix eh_ksef.check_endpoints` reports anything newly added as not implemented.
+
+The headless service's own description is separate: `mix eh_ksef.openapi` regenerates
+`priv/openapi/eh-ksef-server.json`. Both have a `--check` mode, and CI runs both.
 
 ## Reporting a security issue
 
