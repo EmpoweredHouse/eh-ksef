@@ -30,3 +30,6 @@ ksef-*.tar
 
 # Local environment overrides
 .env
+
+# Hex package builds
+*.tar
