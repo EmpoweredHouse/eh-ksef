@@ -1,4 +1,4 @@
-defmodule KSeF.DocsTest do
+defmodule EhKsef.DocsTest do
   @moduledoc """
   Enforces the library's documentation and typespec standard mechanically, so it
   cannot rot between releases.
@@ -75,7 +75,7 @@ defmodule KSeF.DocsTest do
   # --- Helpers --------------------------------------------------------------
 
   defp ksef_modules do
-    {:ok, modules} = :application.get_key(:ksef, :modules)
+    {:ok, modules} = :application.get_key(:eh_ksef, :modules)
 
     Enum.filter(modules, fn module ->
       Code.ensure_loaded?(module) and not exempt_module?(module)
@@ -89,7 +89,7 @@ defmodule KSeF.DocsTest do
   #   * anything marked `@moduledoc false`, an explicit and reviewable
   #     declaration that a module is internal.
   defp exempt_module?(module) do
-    module in [KSeF.Case] or protocol_impl?(module) or moduledoc_hidden?(module)
+    module in [EhKsef.Case] or protocol_impl?(module) or moduledoc_hidden?(module)
   end
 
   defp protocol_impl?(module), do: function_exported?(module, :__impl__, 1)

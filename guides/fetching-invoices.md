@@ -20,7 +20,7 @@ An invoice issued last week can reach KSeF today, so a cursor over `:issue` or
 ```elixir
 def sync(config, session, cursor) do
   config
-  |> KSeF.Invoices.stream_metadata(
+  |> EhKsef.Invoices.stream_metadata(
        session,
        [subject_type: :subject2, date_from: cursor, date_type: :permanent_storage],
        stop_at_hwm: true
@@ -60,16 +60,16 @@ invoices" — the one failure mode a sync must not have.
 try do
   Enum.each(stream, &store/1)
 rescue
-  error in KSeF.Error -> {:error, error}
+  error in EhKsef.Error -> {:error, error}
 end
 ```
 
 ## Exports
 
 ```elixir
-{:ok, export, encryption} = KSeF.Invoices.export_with_encryption(config, session, filters)
-{:ok, ready} = KSeF.Invoices.await_export(config, session, export, timeout: 600_000)
-{:ok, package} = KSeF.Invoices.download_export(config, ready, encryption)
+{:ok, export, encryption} = EhKsef.Invoices.export_with_encryption(config, session, filters)
+{:ok, ready} = EhKsef.Invoices.await_export(config, session, export, timeout: 600_000)
+{:ok, package} = EhKsef.Invoices.download_export(config, ready, encryption)
 ```
 
 **Keep the `encryption`.** KSeF does not store your key, and the package is
@@ -78,19 +78,19 @@ key is not lost.
 
 An export stops at 10 000 invoices or 1 GB compressed. When it does,
 `package.truncated?` is true and the next export should be anchored at
-`KSeF.Invoices.Export.resume_from/2`:
+`EhKsef.Invoices.Export.resume_from/2`:
 
 ```elixir
 def export_all(config, session, filters, acc \\ []) do
-  {:ok, export, encryption} = KSeF.Invoices.export_with_encryption(config, session, filters)
-  {:ok, ready} = KSeF.Invoices.await_export(config, session, export)
-  {:ok, package} = KSeF.Invoices.download_export(config, ready, encryption)
+  {:ok, export, encryption} = EhKsef.Invoices.export_with_encryption(config, session, filters)
+  {:ok, ready} = EhKsef.Invoices.await_export(config, session, export)
+  {:ok, package} = EhKsef.Invoices.download_export(config, ready, encryption)
 
   acc = [package.invoices | acc]
 
-  case KSeF.Invoices.Export.resume_from(ready, :permanent_storage) do
+  case EhKsef.Invoices.Export.resume_from(ready, :permanent_storage) do
     nil -> Enum.reverse(acc)
-    from -> export_all(config, session, KSeF.Invoices.Query.put_range(filters, from, nil), acc)
+    from -> export_all(config, session, EhKsef.Invoices.Query.put_range(filters, from, nil), acc)
   end
 end
 ```
@@ -100,7 +100,7 @@ At most 10 exports may run concurrently per context.
 ## Parsing
 
 ```elixir
-{:ok, invoice} = KSeF.Invoice.Parser.parse(xml, ksef_number: ksef_number)
+{:ok, invoice} = EhKsef.Invoice.Parser.parse(xml, ksef_number: ksef_number)
 ```
 
 Amounts are `Decimal`. A few things about FA worth knowing:

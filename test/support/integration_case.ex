@@ -1,8 +1,8 @@
-defmodule KSeF.IntegrationCase do
+defmodule EhKsef.IntegrationCase do
   @moduledoc """
   Test case for the suite that talks to the **real** KSeF TEST environment.
 
-  Cases run synchronously — `use KSeF.IntegrationCase` without `async: true` —
+  Cases run synchronously — `use EhKsef.IntegrationCase` without `async: true` —
   because every test spends real rate-limit budget against a shared system.
 
   These tests are tagged `:integration` and excluded from a normal run, so
@@ -24,7 +24,7 @@ defmodule KSeF.IntegrationCase do
 
   TEST accepts self-signed certificates, which means **many integrators can
   authenticate into the same company context** — its data is shared, so use a
-  random NIP (`KSeF.Signer.TestCertificate.random_nip/0`) and never real taxpayer
+  random NIP (`EhKsef.Signer.TestCertificate.random_nip/0`) and never real taxpayer
   data. And TEST undergoes maintenance daily between 16:00 and 18:00 Polish time,
   when a failure may not be yours.
   """
@@ -33,9 +33,9 @@ defmodule KSeF.IntegrationCase do
 
   using do
     quote do
-      import KSeF.IntegrationCase
+      import EhKsef.IntegrationCase
 
-      alias KSeF.{Auth, Certificates, Config, Credential, Error, Invoices, Session, Sessions}
+      alias EhKsef.{Auth, Certificates, Config, Credential, Error, Invoices, Session, Sessions}
 
       @moduletag :integration
       @moduletag timeout: :timer.minutes(5)
@@ -43,8 +43,8 @@ defmodule KSeF.IntegrationCase do
   end
 
   setup_all do
-    config = KSeF.Config.new(environment: :test)
-    nip = System.get_env("KSEF_NIP") || KSeF.Signer.TestCertificate.random_nip()
+    config = EhKsef.Config.new(environment: :test)
+    nip = System.get_env("KSEF_NIP") || EhKsef.Signer.TestCertificate.random_nip()
 
     {:ok, config: config, nip: nip}
   end
@@ -61,19 +61,19 @@ defmodule KSeF.IntegrationCase do
     * `:kind` — `:personal` (default) or `:seal`.
     * `:algorithm` — `:ec` (default) or `:rsa`, to exercise both signature paths.
   """
-  @spec authenticate!(KSeF.Config.t(), KSeF.Types.nip(), keyword()) ::
-          {KSeF.Session.t(), KSeF.Types.nip()}
+  @spec authenticate!(EhKsef.Config.t(), EhKsef.Types.nip(), keyword()) ::
+          {EhKsef.Session.t(), EhKsef.Types.nip()}
   def authenticate!(config, nip, opts \\ []) do
     kind = Keyword.get(opts, :kind, :personal)
     certificate_opts = [nip: nip, algorithm: Keyword.get(opts, :algorithm, :ec)]
 
     {certificate, key} =
       case kind do
-        :personal -> KSeF.Signer.TestCertificate.personal(config, certificate_opts)
-        :seal -> KSeF.Signer.TestCertificate.seal(config, certificate_opts)
+        :personal -> EhKsef.Signer.TestCertificate.personal(config, certificate_opts)
+        :seal -> EhKsef.Signer.TestCertificate.seal(config, certificate_opts)
       end
 
-    credential = KSeF.Credential.Certificate.new(nip: nip, key: key, certificate: certificate)
+    credential = EhKsef.Credential.Certificate.new(nip: nip, key: key, certificate: certificate)
 
     # Pace authentications: TEST limits them per source address, and an unpaced
     # suite spends its first minutes backing off instead of testing.
@@ -81,7 +81,7 @@ defmodule KSeF.IntegrationCase do
 
     case attempt_authentication(config, credential, Keyword.get(opts, :attempts, 4)) do
       {:ok, session} ->
-        ExUnit.Callbacks.on_exit(fn -> KSeF.Auth.revoke_current_session(config, session) end)
+        ExUnit.Callbacks.on_exit(fn -> EhKsef.Auth.revoke_current_session(config, session) end)
         {session, nip}
 
       {:invalid_nip, error} ->
@@ -91,23 +91,23 @@ defmodule KSeF.IntegrationCase do
 
   # KSeF refused the NIP itself, which is disposable — draw another. Unless the
   # caller pinned one, in which case the failure is genuine.
-  @spec retry_with_fresh_nip(KSeF.Config.t(), KSeF.Types.nip(), KSeF.Error.t(), keyword()) ::
-          {KSeF.Session.t(), KSeF.Types.nip()}
+  @spec retry_with_fresh_nip(EhKsef.Config.t(), EhKsef.Types.nip(), EhKsef.Error.t(), keyword()) ::
+          {EhKsef.Session.t(), EhKsef.Types.nip()}
   defp retry_with_fresh_nip(config, nip, error, opts) do
     if System.get_env("KSEF_NIP") || Keyword.get(opts, :retried?, false) do
       flunk("KSeF rejected NIP #{nip}: #{Exception.message(error)}")
     else
-      authenticate!(config, KSeF.Signer.TestCertificate.random_nip(), opts ++ [retried?: true])
+      authenticate!(config, EhKsef.Signer.TestCertificate.random_nip(), opts ++ [retried?: true])
     end
   end
 
   # TEST rate-limits authentication per context and per source address, and a
   # suite that authenticates several times in a row will hit it (error 21401).
   # Backing off is the documented remedy, so retry rather than fail the run.
-  @spec attempt_authentication(KSeF.Config.t(), struct(), pos_integer()) ::
-          {:ok, KSeF.Session.t()} | {:invalid_nip, KSeF.Error.t()}
+  @spec attempt_authentication(EhKsef.Config.t(), struct(), pos_integer()) ::
+          {:ok, EhKsef.Session.t()} | {:invalid_nip, EhKsef.Error.t()}
   defp attempt_authentication(config, credential, attempts) do
-    case KSeF.Auth.authenticate(config, credential) do
+    case EhKsef.Auth.authenticate(config, credential) do
       {:ok, session} ->
         {:ok, session}
 
@@ -139,8 +139,8 @@ defmodule KSeF.IntegrationCase do
   load — it is "Żądanie jest nieprawidłowe", an invalid request, and retrying it
   unchanged never succeeds. See `invalid_request?/1`.
   """
-  @spec rate_limited?(KSeF.Error.t()) :: boolean()
-  def rate_limited?(%KSeF.Error{} = error), do: error.kind == :rate_limited
+  @spec rate_limited?(EhKsef.Error.t()) :: boolean()
+  def rate_limited?(%EhKsef.Error{} = error), do: error.kind == :rate_limited
 
   @doc """
   Whether KSeF rejected the request as invalid (code 21401).
@@ -148,8 +148,8 @@ defmodule KSeF.IntegrationCase do
   For authentication this usually means the NIP carries a tax-office prefix KSeF
   does not recognise, so the remedy is a different NIP rather than a retry.
   """
-  @spec invalid_request?(KSeF.Error.t()) :: boolean()
-  def invalid_request?(%KSeF.Error{} = error) do
+  @spec invalid_request?(EhKsef.Error.t()) :: boolean()
+  def invalid_request?(%EhKsef.Error{} = error) do
     error.code == 21_401 or Enum.any?(error.details, &(&1.code == 21_401))
   end
 
@@ -158,12 +158,12 @@ defmodule KSeF.IntegrationCase do
 
   The buyer is a second random NIP, so nothing here refers to a real taxpayer.
   """
-  @spec sample_invoice(KSeF.Types.nip(), keyword()) :: binary()
+  @spec sample_invoice(EhKsef.Types.nip(), keyword()) :: binary()
   def sample_invoice(seller_nip, opts \\ []) do
     number = Keyword.get(opts, :number, "TEST/#{System.unique_integer([:positive])}")
 
     {:ok, xml} =
-      KSeF.Invoice.Builder.build(
+      EhKsef.Invoice.Builder.build(
         number: number,
         issue_date: Date.utc_today(),
         seller: [
@@ -172,7 +172,7 @@ defmodule KSeF.IntegrationCase do
           address: [line1: "ul. Testowa 1", line2: "00-001 Warszawa"]
         ],
         buyer: [
-          nip: KSeF.Signer.TestCertificate.random_nip(),
+          nip: EhKsef.Signer.TestCertificate.random_nip(),
           name: "Nabywca Testowy",
           address: [line1: "ul. Kliencka 2", line2: "00-002 Warszawa"]
         ],

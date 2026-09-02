@@ -14,13 +14,13 @@ encryption, the paging protocol and the export cipher are all handled, so you wr
 business logic rather than XAdES.
 
 ```elixir
-config = KSeF.new(environment: :test)
-credential = KSeF.Credential.KsefToken.new(nip: "5265877635", token: token)
+config = EhKsef.new(environment: :test)
+credential = EhKsef.Credential.KsefToken.new(nip: "5265877635", token: token)
 
-{:ok, session} = KSeF.Auth.authenticate(config, credential)
+{:ok, session} = EhKsef.Auth.authenticate(config, credential)
 
 config
-|> KSeF.Invoices.stream_metadata(session, subject_type: :subject2, date_from: since)
+|> EhKsef.Invoices.stream_metadata(session, subject_type: :subject2, date_from: since)
 |> Stream.each(&store/1)
 |> Stream.run()
 ```
@@ -29,7 +29,7 @@ config
 
 ```elixir
 def deps do
-  [{:ksef, "~> 0.1"}]
+  [{:eh_ksef, "~> 0.1"}]
 end
 ```
 
@@ -51,21 +51,21 @@ Requires Elixir 1.15+ and OTP 25+.
 
 ## Getting started
 
-Everything takes a `KSeF.Config` as its first argument. There is no global state, so
+Everything takes a `EhKsef.Config` as its first argument. There is no global state, so
 one VM can serve several environments and several taxpayers side by side.
 
 ```elixir
-config = KSeF.new(environment: :test)
+config = EhKsef.new(environment: :test)
 ```
 
 | Module | What it does |
 | --- | --- |
-| `KSeF.Auth` | Authentication and session lifecycle |
-| `KSeF.Certificates` | KSeF certificate enrolment, retrieval and revocation |
-| `KSeF.Invoices` | Searching, downloading and exporting invoices |
-| `KSeF.Sessions` | Sending invoices, and retrieving UPO |
-| `KSeF.Invoice.Parser` / `KSeF.Invoice.Builder` | FA(2)/FA(3) XML in and out |
-| `KSeF.Error` | One normalized error type for every failure |
+| `EhKsef.Auth` | Authentication and session lifecycle |
+| `EhKsef.Certificates` | KSeF certificate enrolment, retrieval and revocation |
+| `EhKsef.Invoices` | Searching, downloading and exporting invoices |
+| `EhKsef.Sessions` | Sending invoices, and retrieving UPO |
+| `EhKsef.Invoice.Parser` / `EhKsef.Invoice.Builder` | FA(2)/FA(3) XML in and out |
+| `EhKsef.Error` | One normalized error type for every failure |
 
 ## Authenticating
 
@@ -77,9 +77,9 @@ The simpler option, and the usual choice for an unattended integration. Generate
 token once in the [KSeF portal](https://ksef.mf.gov.pl), store it, and use it:
 
 ```elixir
-credential = KSeF.Credential.KsefToken.new(nip: "5265877635", token: System.fetch_env!("KSEF_TOKEN"))
+credential = EhKsef.Credential.KsefToken.new(nip: "5265877635", token: System.fetch_env!("KSEF_TOKEN"))
 
-{:ok, session} = KSeF.Auth.authenticate(config, credential)
+{:ok, session} = EhKsef.Auth.authenticate(config, credential)
 ```
 
 The token is never sent in the clear — it is sealed with the Ministry of Finance's
@@ -96,13 +96,13 @@ a [KSeF certificate](#ksef-certificates):
 
 ```elixir
 credential =
-  KSeF.Credential.Certificate.new(
+  EhKsef.Credential.Certificate.new(
     nip: "5265877635",
     key: File.read!("key.pem") |> X509.PrivateKey.from_pem!(),
     certificate: File.read!("cert.pem") |> X509.Certificate.from_pem!()
   )
 
-{:ok, session} = KSeF.Auth.authenticate(config, credential)
+{:ok, session} = EhKsef.Auth.authenticate(config, credential)
 ```
 
 The XAdES-BES signature is produced in pure Elixir and verified in CI against
@@ -114,15 +114,15 @@ tests need no qualified certificate.
 
 ### Keeping a session alive
 
-`KSeF.Auth.authenticate/3` blocks while KSeF processes the handshake. For a
-long-running integration, `KSeF.Session.Server` keeps a session fresh in the
+`EhKsef.Auth.authenticate/3` blocks while KSeF processes the handshake. For a
+long-running integration, `EhKsef.Session.Server` keeps a session fresh in the
 background:
 
 ```elixir
 {:ok, _pid} =
-  KSeF.Session.Server.ensure_started(key: {:org, 42}, config: config, credential: credential)
+  EhKsef.Session.Server.ensure_started(key: {:org, 42}, config: config, credential: credential)
 
-{:ok, session} = KSeF.Session.Server.session({:org, 42})
+{:ok, session} = EhKsef.Session.Server.session({:org, 42})
 ```
 
 It refreshes ahead of expiry, re-authenticates when KSeF withdraws a permission, and
@@ -130,7 +130,7 @@ revokes on close — KSeF caps concurrent sessions per taxpayer, so abandoning t
 eventually locks you out.
 
 For a web handler that hands the document to a browser signing applet, drive the
-steps yourself: `challenge/1`, then `KSeF.Credential.authenticate/3`, then `status/3`
+steps yourself: `challenge/1`, then `EhKsef.Credential.authenticate/3`, then `status/3`
 and `redeem/3`.
 
 ## Fetching invoices
@@ -139,7 +139,7 @@ and `redeem/3`.
 
 ```elixir
 {:ok, page} =
-  KSeF.Invoices.query_metadata(config, session,
+  EhKsef.Invoices.query_metadata(config, session,
     subject_type: :subject2,          # invoices where you are the buyer
     date_from: ~U[2026-08-01 00:00:00Z],
     date_to: ~U[2026-08-31 23:59:59Z]
@@ -155,7 +155,7 @@ wrong:
 
 ```elixir
 config
-|> KSeF.Invoices.stream_metadata(session,
+|> EhKsef.Invoices.stream_metadata(session,
      subject_type: :subject2,
      date_from: last_cursor,
      date_type: :permanent_storage
@@ -180,24 +180,24 @@ not have.
 ### Downloading
 
 ```elixir
-{:ok, xml} = KSeF.Invoices.get(config, session, ksef_number)
-{:ok, invoice} = KSeF.Invoice.Parser.parse(xml)
+{:ok, xml} = EhKsef.Invoices.get(config, session, ksef_number)
+{:ok, invoice} = EhKsef.Invoice.Parser.parse(xml)
 
 invoice.number        #=> "FV/2026/09/001"
 invoice.gross_amount  #=> #Decimal<1230.00>
-invoice.lines         #=> [%KSeF.Invoice.Line{...}]
+invoice.lines         #=> [%EhKsef.Invoice.Line{...}]
 ```
 
 For many invoices at once, export them as an encrypted package instead of fetching
 one at a time:
 
 ```elixir
-{:ok, export, encryption} = KSeF.Invoices.export_with_encryption(config, session, filters)
-{:ok, ready} = KSeF.Invoices.await_export(config, session, export)
-{:ok, package} = KSeF.Invoices.download_export(config, ready, encryption)
+{:ok, export, encryption} = EhKsef.Invoices.export_with_encryption(config, session, filters)
+{:ok, ready} = EhKsef.Invoices.await_export(config, session, export)
+{:ok, package} = EhKsef.Invoices.download_export(config, ready, encryption)
 
 package.invoices    #=> %{ksef_number => xml}
-package.metadata    #=> [%KSeF.Invoices.Metadata{}]
+package.metadata    #=> [%EhKsef.Invoices.Metadata{}]
 package.truncated?  #=> false
 ```
 
@@ -208,12 +208,12 @@ failure. Keep the `encryption` — KSeF does not store your key.
 ## Sending invoices
 
 ```elixir
-{:ok, sending} = KSeF.Sessions.open_online(config, session)
-{:ok, submitted} = KSeF.Sessions.send_invoice(config, session, sending, invoice_xml)
-:ok = KSeF.Sessions.close(config, session, sending)
+{:ok, sending} = EhKsef.Sessions.open_online(config, session)
+{:ok, submitted} = EhKsef.Sessions.send_invoice(config, session, sending, invoice_xml)
+:ok = EhKsef.Sessions.close(config, session, sending)
 
-{:ok, info} = KSeF.Sessions.await(config, session, sending)
-{:ok, status} = KSeF.Sessions.invoice_status(config, session, sending, submitted.reference_number)
+{:ok, info} = EhKsef.Sessions.await(config, session, sending)
+{:ok, status} = EhKsef.Sessions.invoice_status(config, session, sending, submitted.reference_number)
 
 status.ksef_number  #=> "5265877635-20260901-01ABCDEF1234-7A"
 ```
@@ -221,15 +221,15 @@ status.ksef_number  #=> "5265877635-20260901-01ABCDEF1234-7A"
 > **Acceptance is not validation.** `send_invoice/5` returning `{:ok, _}` means KSeF
 > took the document for processing. Validation is asynchronous and can reject it
 > minutes later; the KSeF number appears only once it passes. Check
-> `KSeF.Sessions.InvoiceStatus.accepted?/1` before telling anyone the invoice was
+> `EhKsef.Sessions.InvoiceStatus.accepted?/1` before telling anyone the invoice was
 > issued.
 
 Close the session explicitly: the **UPO** — the legal proof of issue — is only
 generated on close.
 
 ```elixir
-{:ok, xml} = KSeF.Sessions.session_upo(config, session, sending, hd(info.upo_reference_numbers))
-{:ok, upo} = KSeF.UPO.parse(xml)
+{:ok, xml} = EhKsef.Sessions.session_upo(config, session, sending, hd(info.upo_reference_numbers))
+{:ok, upo} = EhKsef.UPO.parse(xml)
 ```
 
 Store the UPO XML, not just the parsed struct. The signature is what makes it evidence.
@@ -243,7 +243,7 @@ invoice, there is a builder:
 
 ```elixir
 {:ok, xml} =
-  KSeF.Invoice.Builder.build(
+  EhKsef.Invoice.Builder.build(
     number: "FV/2026/09/001",
     issue_date: ~D[2026-09-01],
     seller: [nip: "5265877635", name: "Acme sp. z o.o."],
@@ -264,16 +264,16 @@ else, generate the XML yourself.
 ## QR codes and offline invoicing
 
 An invoice that reaches its recipient outside KSeF — a PDF, a printout — carries a
-QR code so anyone can check it. `KSeF.QR` builds the links; rendering them as images
+QR code so anyone can check it. `EhKsef.QR` builds the links; rendering them as images
 needs the optional `eqrcode` dependency.
 
 ```elixir
 # KOD I — on every invoice: verify and download it from KSeF.
-url = KSeF.QR.invoice_url(config, seller_nip, issue_date, invoice_xml)
-{:ok, png} = KSeF.QR.png(url)
+url = EhKsef.QR.invoice_url(config, seller_nip, issue_date, invoice_xml)
+{:ok, png} = EhKsef.QR.png(url)
 
 # Beneath the code: the KSeF number once assigned, "OFFLINE" until then.
-label = KSeF.QR.label(ksef_number)
+label = EhKsef.QR.label(ksef_number)
 ```
 
 Invoices issued in an offline mode carry a second code proving who issued them. It is
@@ -281,8 +281,8 @@ signed with an **`:offline`** KSeF certificate — an `:authentication` one is r
 
 ```elixir
 {:ok, url} =
-  KSeF.QR.certificate_url(config, invoice_xml,
-    context: KSeF.Context.nip(nip),
+  EhKsef.QR.certificate_url(config, invoice_xml,
+    context: EhKsef.Context.nip(nip),
     seller_nip: nip,
     serial_number: certificate.serial_number,
     key: private_key
@@ -294,7 +294,7 @@ when the issue date precedes acceptance.
 
 ```elixir
 {:ok, submitted} =
-  KSeF.Sessions.send_invoice(config, session, sending, xml, offline_mode: true)
+  EhKsef.Sessions.send_invoice(config, session, sending, xml, offline_mode: true)
 ```
 
 The QR host differs per environment (`qr-test`, `qr-demo`, `qr`) and is separate from
@@ -308,13 +308,13 @@ integration that needs the signature path.
 
 ```elixir
 # Requires a session authenticated by signature, not by token.
-{:ok, limits} = KSeF.Certificates.limits(config, session)
+{:ok, limits} = EhKsef.Certificates.limits(config, session)
 
 {:ok, certificate, private_key} =
-  KSeF.Certificates.request(config, session, name: "Billing integration")
+  EhKsef.Certificates.request(config, session, name: "Billing integration")
 
 File.write!("ksef.key", X509.PrivateKey.to_pem(private_key))
-{:ok, pem} = KSeF.Certificates.Certificate.to_pem(certificate)
+{:ok, pem} = EhKsef.Certificates.Certificate.to_pem(certificate)
 File.write!("ksef.crt", pem)
 ```
 
@@ -337,16 +337,16 @@ integrators**. Never send real taxpayer data there.
 
 ## Configuration
 
-`KSeF.Config.new/1` validates its options and documents them in
-[the API reference](https://hexdocs.pm/ksef/KSeF.Config.html). The ones you are most
+`EhKsef.Config.new/1` validates its options and documents them in
+[the API reference](https://hexdocs.pm/ksef/EhKsef.Config.html). The ones you are most
 likely to reach for:
 
 ```elixir
-KSeF.Config.new(
+EhKsef.Config.new(
   environment: :prod,
   receive_timeout: 30_000,
   max_retries: 2,
-  rate_limiter: KSeF.RateLimiter.TokenBucket
+  rate_limiter: EhKsef.RateLimiter.TokenBucket
 )
 ```
 
@@ -356,13 +356,13 @@ can destroy a session you already hold.
 
 ## Testing
 
-Everything is stubbable without a network. `KSeF.Config`'s `:http_options` are
+Everything is stubbable without a network. `EhKsef.Config`'s `:http_options` are
 passed straight to the transport, so `Req.Test` intercepts every call:
 
 ```elixir
-config = KSeF.Config.new(environment: :test, http_options: [plug: {Req.Test, KSeF}])
+config = EhKsef.Config.new(environment: :test, http_options: [plug: {Req.Test, EhKsef}])
 
-Req.Test.stub(KSeF, fn conn ->
+Req.Test.stub(EhKsef, fn conn ->
   Req.Test.json(conn, %{"challenge" => "20260901-CR-ABC", "timestampMs" => 1_756_704_000_000})
 end)
 ```
@@ -386,11 +386,11 @@ The library **never writes to your logs**. Everything is published through
 `:telemetry`:
 
 ```elixir
-:telemetry.attach("ksef", [:ksef, :request, :stop], &MyApp.Metrics.handle/4, nil)
+:telemetry.attach("ksef", [:eh_ksef, :request, :stop], &MyApp.Metrics.handle/4, nil)
 ```
 
 Metadata carries the method, path, environment, status, result and error kind. If you
-do want request logs, `KSeF.Telemetry.attach_default_logger/1` provides them.
+do want request logs, `EhKsef.Telemetry.attach_default_logger/1` provides them.
 
 ## Swapping implementations
 
@@ -399,28 +399,28 @@ testable without a network, and adaptable to an HSM or your own storage.
 
 | Option | Behaviour | Default |
 | --- | --- | --- |
-| `:http` | `KSeF.HTTP` | `KSeF.HTTP.Req` |
-| `:signer` | `KSeF.Signer` | `KSeF.Signer.XmlDSig` |
-| `:crypto` | `KSeF.Crypto` | `KSeF.Crypto.Default` |
-| `:key_store` | `KSeF.KeyStore` | `KSeF.KeyStore.API` |
-| `:token_store` | `KSeF.TokenStore` | `KSeF.TokenStore.ETS` |
-| `:rate_limiter` | `KSeF.RateLimiter` | `KSeF.RateLimiter.None` |
+| `:http` | `EhKsef.HTTP` | `EhKsef.HTTP.Req` |
+| `:signer` | `EhKsef.Signer` | `EhKsef.Signer.XmlDSig` |
+| `:crypto` | `EhKsef.Crypto` | `EhKsef.Crypto.Default` |
+| `:key_store` | `EhKsef.KeyStore` | `EhKsef.KeyStore.API` |
+| `:token_store` | `EhKsef.TokenStore` | `EhKsef.TokenStore.ETS` |
+| `:rate_limiter` | `EhKsef.RateLimiter` | `EhKsef.RateLimiter.None` |
 
 Signing behind an HSM, for instance:
 
 ```elixir
 defmodule MyApp.HSMSigner do
-  @behaviour KSeF.Signer
+  @behaviour EhKsef.Signer
 
   @impl true
   def sign(document, opts), do: MyApp.HSM.sign_xades(document, opts)
 end
 
-KSeF.Config.new(environment: :prod, signer: MyApp.HSMSigner)
+EhKsef.Config.new(environment: :prod, signer: MyApp.HSMSigner)
 ```
 
 Sessions are stored in memory by default. To keep them across restarts, implement
-`KSeF.TokenStore` — and encrypt the refresh token at rest, since it grants continued
+`EhKsef.TokenStore` — and encrypt the refresh token at rest, since it grants continued
 access to a taxpayer's invoices.
 
 ## Headless service
@@ -428,7 +428,7 @@ access to a taxpayer's invoices.
 For a system not written in Elixir, the library ships an optional JSON front end:
 
 ```bash
-KSEF_NIP=5265877635 KSEF_TOKEN=... KSEF_SERVER_API_KEY=... mix ksef.server
+KSEF_NIP=5265877635 KSEF_TOKEN=... KSEF_SERVER_API_KEY=... mix eh_ksef.server
 ```
 
 ```bash
@@ -469,7 +469,7 @@ Of the 59 endpoints in KSeF API v2, **34** are implemented:
 | KSeF token management (`/tokens`) | ⏳ planned |
 | Peppol, rate limits, offline QR codes | ⏳ planned |
 
-`mix ksef.check_endpoints` diffs what is implemented against the bundled
+`mix eh_ksef.check_endpoints` diffs what is implemented against the bundled
 `priv/openapi/ksef-v2.json`, so this table cannot quietly go stale.
 
 ## Security notes
@@ -481,8 +481,8 @@ Of the 59 endpoints in KSeF API v2, **34** are implemented:
 - **Private keys never leave your machine.** KSeF sees only certificates and CSRs.
 - **The headless service holds a live session** and can issue invoices in the
   taxpayer's name. Run it on a private network, behind TLS.
-- **Ministry of Finance keys rotate.** `KSeF.KeyStore.API` handles it; call
-  `KSeF.KeyStore.refresh/1` if a `publicKeyId` is ever rejected.
+- **Ministry of Finance keys rotate.** `EhKsef.KeyStore.API` handles it; call
+  `EhKsef.KeyStore.refresh/1` if a `publicKeyId` is ever rejected.
 
 ## Contributing
 

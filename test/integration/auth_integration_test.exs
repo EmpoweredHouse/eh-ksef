@@ -1,4 +1,4 @@
-defmodule KSeF.AuthIntegrationTest do
+defmodule EhKsef.AuthIntegrationTest do
   @moduledoc """
   Authentication against the real KSeF TEST environment, over the XAdES path with
   a self-signed certificate.
@@ -9,7 +9,7 @@ defmodule KSeF.AuthIntegrationTest do
   attributes are wrong, authentication fails here and nowhere else.
   """
 
-  use KSeF.IntegrationCase
+  use EhKsef.IntegrationCase
 
   # One authentication shared by every test that only needs *a* session. TEST
   # rate-limits authentication per context, so a suite that authenticates in each
@@ -31,7 +31,7 @@ defmodule KSeF.AuthIntegrationTest do
     end
 
     test "publishes Ministry of Finance public keys", %{config: config} do
-      assert {:ok, certificate} = KSeF.KeyStore.API.fetch(:symmetric_key_encryption, config)
+      assert {:ok, certificate} = EhKsef.KeyStore.API.fetch(:symmetric_key_encryption, config)
 
       assert is_binary(certificate.public_key_id)
       assert :symmetric_key_encryption in certificate.usages
@@ -48,7 +48,7 @@ defmodule KSeF.AuthIntegrationTest do
     end
 
     test "authenticates a natural person using an RSA key", %{config: config} do
-      nip = KSeF.Signer.TestCertificate.random_nip()
+      nip = EhKsef.Signer.TestCertificate.random_nip()
 
       # Exercises the RSA branch of the signer, which the EC path never touches.
       {session, ^nip} = authenticate!(config, nip, kind: :personal, algorithm: :rsa)
@@ -57,7 +57,7 @@ defmodule KSeF.AuthIntegrationTest do
     end
 
     test "authenticates an organization by company seal", %{config: config} do
-      nip = KSeF.Signer.TestCertificate.random_nip()
+      nip = EhKsef.Signer.TestCertificate.random_nip()
 
       {session, ^nip} = authenticate!(config, nip, kind: :seal)
 
@@ -82,10 +82,10 @@ defmodule KSeF.AuthIntegrationTest do
     test "a certificate whose NIP differs from the context is rejected", %{config: config} do
       # KSeF reads the signer's identity from the certificate and checks it holds a
       # permission for the requested context. A mismatch must not authenticate.
-      context_nip = KSeF.Signer.TestCertificate.random_nip()
-      other_nip = KSeF.Signer.TestCertificate.random_nip()
+      context_nip = EhKsef.Signer.TestCertificate.random_nip()
+      other_nip = EhKsef.Signer.TestCertificate.random_nip()
 
-      {certificate, key} = KSeF.Signer.TestCertificate.personal(config, nip: other_nip)
+      {certificate, key} = EhKsef.Signer.TestCertificate.personal(config, nip: other_nip)
 
       credential =
         Credential.Certificate.new(nip: context_nip, key: key, certificate: certificate)
@@ -97,11 +97,11 @@ defmodule KSeF.AuthIntegrationTest do
       # A challenge lives 10 minutes. Submitting a syntactically valid signature
       # over a made-up challenge proves KSeF is checking it rather than accepting
       # any well-formed document.
-      nip = KSeF.Signer.TestCertificate.random_nip()
-      {certificate, key} = KSeF.Signer.TestCertificate.personal(config, nip: nip)
+      nip = EhKsef.Signer.TestCertificate.random_nip()
+      {certificate, key} = EhKsef.Signer.TestCertificate.personal(config, nip: nip)
       credential = Credential.Certificate.new(nip: nip, key: key, certificate: certificate)
 
-      fabricated = %KSeF.Auth.Challenge{
+      fabricated = %EhKsef.Auth.Challenge{
         challenge: "20200101-CR-0000000000-0000000000-00",
         timestamp: ~U[2020-01-01 00:00:00Z],
         timestamp_ms: 1_577_836_800_000

@@ -4,7 +4,7 @@ No test in this library's own suite touches the network, and yours need not eith
 
 ## Intercepting HTTP
 
-`KSeF.Config`'s `:http_options` are passed to `Req` untouched, so `Req.Test` works
+`EhKsef.Config`'s `:http_options` are passed to `Req` untouched, so `Req.Test` works
 directly — no mocking library, no behaviour to implement:
 
 ```elixir
@@ -14,7 +14,7 @@ defmodule MyApp.KSeFCase do
   setup tags do
     if tags[:async], do: Req.Test.set_req_test_to_private(), else: Req.Test.set_req_test_to_shared()
 
-    config = KSeF.Config.new(environment: :test, http_options: [plug: {Req.Test, KSeF}])
+    config = EhKsef.Config.new(environment: :test, http_options: [plug: {Req.Test, EhKsef}])
 
     {:ok, config: config}
   end
@@ -23,12 +23,12 @@ end
 
 ```elixir
 test "stores fetched invoices", %{config: config} do
-  Req.Test.stub(KSeF, fn conn ->
+  Req.Test.stub(EhKsef, fn conn ->
     assert conn.request_path == "/v2/invoices/query/metadata"
     Req.Test.json(conn, %{"invoices" => [%{"ksefNumber" => "5265877635-20260901-01ABCDEF1234-7A"}]})
   end)
 
-  assert {:ok, page} = KSeF.Invoices.query_metadata(config, session, filters)
+  assert {:ok, page} = EhKsef.Invoices.query_metadata(config, session, filters)
   assert length(page.invoices) == 1
 end
 ```
@@ -38,13 +38,13 @@ body — not just on what comes back. That is usually the more valuable half.
 
 ## Crypto without a network
 
-`KSeF.KeyStore.Static` stands in for the Ministry of Finance keys:
+`EhKsef.KeyStore.Static` stands in for the Ministry of Finance keys:
 
 ```elixir
-{certificate, private_key} = KSeF.KeyStore.Static.self_signed(:symmetric_key_encryption)
-:ok = KSeF.KeyStore.Static.put_certificates([certificate])
+{certificate, private_key} = EhKsef.KeyStore.Static.self_signed(:symmetric_key_encryption)
+:ok = EhKsef.KeyStore.Static.put_certificates([certificate])
 
-config = KSeF.Config.new(environment: :test, key_store: KSeF.KeyStore.Static)
+config = EhKsef.Config.new(environment: :test, key_store: EhKsef.KeyStore.Static)
 ```
 
 It returns the private key too, so a test can decrypt what the library sealed and check
@@ -59,43 +59,43 @@ assert unwrapped == encryption.key
 ```
 
 `put_certificates/1` is **process-local**, so async tests do not collide. Code running
-in another process — `KSeF.Session.Server`, for instance — needs application config
+in another process — `EhKsef.Session.Server`, for instance — needs application config
 instead:
 
 ```elixir
-Application.put_env(:ksef, KSeF.KeyStore.Static, certificates: [certificate])
+Application.put_env(:eh_ksef, EhKsef.KeyStore.Static, certificates: [certificate])
 ```
 
 ## Signing
 
-Signing is real in tests; there is no need to stub it. `KSeF.Signer.XmlDSig` needs only
+Signing is real in tests; there is no need to stub it. `EhKsef.Signer.XmlDSig` needs only
 a key and a certificate, and self-signed ones work:
 
 ```elixir
 key = X509.PrivateKey.new_ec(:secp256r1)
 certificate = X509.Certificate.self_signed(key, "/C=PL/CN=Test")
 
-{:ok, signed} = KSeF.Signer.XmlDSig.sign(document, key: key, certificate: certificate)
-assert :ok = KSeF.Signer.XmlDSig.verify(signed, certificate)
+{:ok, signed} = EhKsef.Signer.XmlDSig.sign(document, key: key, certificate: certificate)
+assert :ok = EhKsef.Signer.XmlDSig.verify(signed, certificate)
 ```
 
 To bypass signing entirely — because RSA key generation is slow, say — swap the signer:
 
 ```elixir
-Mox.defmock(MyApp.SignerMock, for: KSeF.Signer)
+Mox.defmock(MyApp.SignerMock, for: EhKsef.Signer)
 
 Mox.expect(MyApp.SignerMock, :sign, fn document, _opts -> {:ok, document} end)
-config = KSeF.Config.new(environment: :test, signer: MyApp.SignerMock)
+config = EhKsef.Config.new(environment: :test, signer: MyApp.SignerMock)
 ```
 
 ## Fixtures
 
-FA(2) and FA(3) fixtures live in `test/support/fixtures/`. `KSeF.Invoice.Builder`
+FA(2) and FA(3) fixtures live in `test/support/fixtures/`. `EhKsef.Invoice.Builder`
 generates valid FA(3) for a test, which is often easier than maintaining a fixture:
 
 ```elixir
 xml =
-  KSeF.Invoice.Builder.build!(
+  EhKsef.Invoice.Builder.build!(
     number: "FV/TEST/1",
     issue_date: Date.utc_today(),
     seller: [nip: "5265877635", name: "Acme"],
@@ -116,7 +116,7 @@ mix test.integration
 
 **No secrets are required.** TEST accepts self-signed certificates in place of
 qualified ones, so each run mints its own identity with
-`KSeF.Signer.TestCertificate` and authenticates over the XAdES path. Set
+`EhKsef.Signer.TestCertificate` and authenticates over the XAdES path. Set
 `KSEF_NIP` only if you want to pin a particular context; otherwise a random NIP
 is drawn per run.
 
@@ -137,17 +137,17 @@ Writing your own:
 
 ```elixir
 defmodule MyApp.KSeFIntegrationTest do
-  use KSeF.IntegrationCase
+  use EhKsef.IntegrationCase
 
   test "does something real", %{config: config, nip: nip} do
     {session, ^nip} = authenticate!(config, nip)
 
-    assert {:ok, _limits} = KSeF.Certificates.limits(config, session)
+    assert {:ok, _limits} = EhKsef.Certificates.limits(config, session)
   end
 end
 ```
 
-`KSeF.IntegrationCase` gives you `authenticate!/3` (which revokes the session on
+`EhKsef.IntegrationCase` gives you `authenticate!/3` (which revokes the session on
 exit), `sample_invoice/2` and `await!/3` for polling KSeF's asynchronous
 operations.
 
@@ -167,7 +167,7 @@ Three cautions, two of them from the Ministry of Finance:
 Match on `kind` rather than on messages, which are KSeF's and may change:
 
 ```elixir
-assert {:error, %KSeF.Error{kind: :rate_limited, retry_after: seconds}} = result
-assert KSeF.Error.retryable?(error)
-assert KSeF.Error.reauth_required?(error)
+assert {:error, %EhKsef.Error{kind: :rate_limited, retry_after: seconds}} = result
+assert EhKsef.Error.retryable?(error)
+assert EhKsef.Error.reauth_required?(error)
 ```

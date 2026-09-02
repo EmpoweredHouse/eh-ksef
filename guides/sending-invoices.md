@@ -14,14 +14,14 @@ Opening an interactive session is cheap, and many can be open at once.
 ## Interactive
 
 ```elixir
-{:ok, sending} = KSeF.Sessions.open_online(config, session, form_code: :fa3)
+{:ok, sending} = EhKsef.Sessions.open_online(config, session, form_code: :fa3)
 
 for xml <- invoices do
-  {:ok, submitted} = KSeF.Sessions.send_invoice(config, session, sending, xml)
+  {:ok, submitted} = EhKsef.Sessions.send_invoice(config, session, sending, xml)
 end
 
-:ok = KSeF.Sessions.close(config, session, sending)
-{:ok, info} = KSeF.Sessions.await(config, session, sending)
+:ok = EhKsef.Sessions.close(config, session, sending)
+{:ok, info} = EhKsef.Sessions.await(config, session, sending)
 ```
 
 Invoices are AES-encrypted before they leave your machine, with the key sealed for the
@@ -36,12 +36,12 @@ counts against the per-context limit until it expires.
 processing*. Validation happens asynchronously and can reject it minutes later.
 
 ```elixir
-{:ok, statuses} = KSeF.Sessions.invoices(config, session, sending)
+{:ok, statuses} = EhKsef.Sessions.invoices(config, session, sending)
 
 Enum.each(statuses, fn status ->
   cond do
-    KSeF.Sessions.InvoiceStatus.accepted?(status) -> mark_issued(status.ksef_number)
-    KSeF.Sessions.InvoiceStatus.rejected?(status) -> mark_failed(status.errors)
+    EhKsef.Sessions.InvoiceStatus.accepted?(status) -> mark_issued(status.ksef_number)
+    EhKsef.Sessions.InvoiceStatus.rejected?(status) -> mark_failed(status.errors)
     true -> :still_processing
   end
 end)
@@ -55,8 +55,8 @@ A session can finish successfully while some of its invoices are rejected — ch
 The UPO is the legal proof an invoice was issued.
 
 ```elixir
-{:ok, xml} = KSeF.Sessions.invoice_upo(config, session, sending, submitted.reference_number)
-{:ok, upo} = KSeF.UPO.parse(xml)
+{:ok, xml} = EhKsef.Sessions.invoice_upo(config, session, sending, submitted.reference_number)
+{:ok, upo} = EhKsef.UPO.parse(xml)
 ```
 
 Store the **XML**. Its signature is what makes it evidence; the parsed struct is a
@@ -65,28 +65,28 @@ convenience for indexing and display, and proves nothing.
 The collective session UPO covers everything the session accepted:
 
 ```elixir
-{:ok, xml} = KSeF.Sessions.session_upo(config, session, sending, hd(info.upo_reference_numbers))
+{:ok, xml} = EhKsef.Sessions.session_upo(config, session, sending, hd(info.upo_reference_numbers))
 ```
 
 ## Batch
 
 ```elixir
-archive = KSeF.Sessions.build_archive(%{"FV-1.xml" => xml, "FV-2.xml" => other_xml})
+archive = EhKsef.Sessions.build_archive(%{"FV-1.xml" => xml, "FV-2.xml" => other_xml})
 
 # The key is needed before the session opens, because every part is encrypted
 # before the package is declared.
-{:ok, encryption} = KSeF.Crypto.generate_encryption(config)
-{:ok, parts} = KSeF.Sessions.prepare_package(config, archive, encryption)
+{:ok, encryption} = EhKsef.Crypto.generate_encryption(config)
+{:ok, parts} = EhKsef.Sessions.prepare_package(config, archive, encryption)
 
 {:ok, sending} =
-  KSeF.Sessions.open_batch(config, session, archive, parts, encryption: encryption)
+  EhKsef.Sessions.open_batch(config, session, archive, parts, encryption: encryption)
 
 for {request, part} <- Enum.zip(sending.upload_requests, parts) do
-  :ok = KSeF.Sessions.upload_part(config, request, part.content)
+  :ok = EhKsef.Sessions.upload_part(config, request, part.content)
 end
 
-:ok = KSeF.Sessions.close_batch(config, session, sending)
-{:ok, info} = KSeF.Sessions.await(config, session, sending)
+:ok = EhKsef.Sessions.close_batch(config, session, sending)
+{:ok, info} = EhKsef.Sessions.await(config, session, sending)
 ```
 
 The package and every part are declared up front, and KSeF returns a presigned URL
@@ -107,12 +107,12 @@ and then split, which would make the parts undecryptable on their own.
 belongs. KSeF verifies the part hashes against what actually arrives.
 
 Parts are capped at 100 MB measured **before** encryption
-(`KSeF.Limits.batch_part_max_bytes/0`); note this differs from the 50 MiB parts of an
+(`EhKsef.Limits.batch_part_max_bytes/0`); note this differs from the 50 MiB parts of an
 invoice export, which are measured after encryption.
 
-Once the session closes, `KSeF.Sessions.invoices/4` returns a `KSeF.Sessions.InvoiceStatus`
+Once the session closes, `EhKsef.Sessions.invoices/4` returns a `EhKsef.Sessions.InvoiceStatus`
 per invoice with its KSeF number, and `info.upo_reference_numbers` leads to the
-collective UPO via `KSeF.Sessions.session_upo/4`.
+collective UPO via `EhKsef.Sessions.session_upo/4`.
 
 ## Schemas
 
@@ -129,7 +129,7 @@ schema problem — so `open_online/3` checks first and says so plainly.
 ## Offline mode and corrections
 
 ```elixir
-KSeF.Sessions.send_invoice(config, session, sending, xml,
+EhKsef.Sessions.send_invoice(config, session, sending, xml,
   offline_mode: true,
   hash_of_corrected_invoice: previous_hash
 )

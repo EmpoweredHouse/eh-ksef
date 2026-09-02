@@ -56,7 +56,7 @@ also maintained daily between 16:00 and 18:00 Polish time.
 - Every public function needs a `@doc`, a `@spec`, and — where the call is pure — a
   doctest.
 - Cite the KSeF endpoint a function calls, with a link, in its `@doc`.
-- Protocol constants belong in `KSeF.Limits`, with a source link, not inline.
+- Protocol constants belong in `EhKsef.Limits`, with a source link, not inline.
 - Explain *why* in comments, not *what*. If KSeF behaves surprisingly, say so where the
   code works around it — those comments are the most valuable ones here.
 

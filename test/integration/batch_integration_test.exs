@@ -1,4 +1,4 @@
-defmodule KSeF.BatchIntegrationTest do
+defmodule EhKsef.BatchIntegrationTest do
   @moduledoc """
   Batch invoice sending against the real KSeF TEST environment.
 
@@ -10,7 +10,7 @@ defmodule KSeF.BatchIntegrationTest do
   breaks the signature.
   """
 
-  use KSeF.IntegrationCase
+  use EhKsef.IntegrationCase
 
   @moduletag timeout: :timer.minutes(15)
 
@@ -35,7 +35,7 @@ defmodule KSeF.BatchIntegrationTest do
       assert byte_size(archive) > 0
 
       # A fresh key per session, as the Ministry of Finance recommends.
-      assert {:ok, encryption} = KSeF.Crypto.generate_encryption(config)
+      assert {:ok, encryption} = EhKsef.Crypto.generate_encryption(config)
 
       # Deliberately small parts, so the multi-part path is exercised rather than
       # the trivial single-part one.
@@ -77,7 +77,7 @@ defmodule KSeF.BatchIntegrationTest do
 
       for invoice <- accepted do
         assert invoice.status_code in 200..299
-        assert {:ok, _parts} = KSeF.Invoice.Number.validate(invoice.ksef_number, nip: nip)
+        assert {:ok, _parts} = EhKsef.Invoice.Number.validate(invoice.ksef_number, nip: nip)
       end
 
       # And the collective UPO must confirm all of them.
@@ -97,8 +97,8 @@ defmodule KSeF.BatchIntegrationTest do
           interval: 5_000
         )
 
-      assert {:ok, upo} = KSeF.UPO.parse(upo_xml)
-      confirmed = KSeF.UPO.ksef_numbers(upo)
+      assert {:ok, upo} = EhKsef.UPO.parse(upo_xml)
+      confirmed = EhKsef.UPO.ksef_numbers(upo)
 
       for invoice <- accepted do
         assert invoice.ksef_number in confirmed
@@ -108,7 +108,7 @@ defmodule KSeF.BatchIntegrationTest do
     test "a single-part archive works too", %{config: config, session: session, nip: nip} do
       archive = Sessions.build_archive([sample_invoice(nip)])
 
-      assert {:ok, encryption} = KSeF.Crypto.generate_encryption(config)
+      assert {:ok, encryption} = EhKsef.Crypto.generate_encryption(config)
       assert {:ok, [part] = parts} = Sessions.prepare_package(config, archive, encryption)
 
       assert {:ok, sending} =
@@ -137,10 +137,10 @@ defmodule KSeF.BatchIntegrationTest do
       # This is the check that makes the plaintext/ciphertext distinction matter.
       archive = Sessions.build_archive([sample_invoice(nip)])
 
-      assert {:ok, encryption} = KSeF.Crypto.generate_encryption(config)
+      assert {:ok, encryption} = EhKsef.Crypto.generate_encryption(config)
       assert {:ok, [part]} = Sessions.prepare_package(config, archive, encryption)
 
-      tampered = %{part | hash: KSeF.Crypto.file_metadata(config, "something else").hash}
+      tampered = %{part | hash: EhKsef.Crypto.file_metadata(config, "something else").hash}
 
       case Sessions.open_batch(config, session, archive, [tampered], encryption: encryption) do
         {:error, %Error{}} ->

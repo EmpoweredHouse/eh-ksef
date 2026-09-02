@@ -21,14 +21,14 @@ KSEF_ENVIRONMENT=test \
 KSEF_NIP=5265877635 \
 KSEF_TOKEN=... \
 KSEF_SERVER_API_KEY=$(openssl rand -hex 32) \
-mix ksef.server
+mix eh_ksef.server
 ```
 
 For production, configure the application and ship a release:
 
 ```elixir
 # config/runtime.exs
-config :ksef, KSeF.Server,
+config :eh_ksef, EhKsef.Server,
   enabled: true,
   port: String.to_integer(System.fetch_env!("PORT")),
   ip: {0, 0, 0, 0},

@@ -1,12 +1,12 @@
-defmodule KSeF.MixProject do
+defmodule EhKsef.MixProject do
   use Mix.Project
 
   @version "0.1.0"
-  @source_url "https://github.com/appunite/ksef"
+  @source_url "https://github.com/EmpoweredHouse/eh-ksef"
 
   def project do
     [
-      app: :ksef,
+      app: :eh_ksef,
       version: @version,
       elixir: "~> 1.15",
       elixirc_paths: elixirc_paths(Mix.env()),
@@ -16,11 +16,11 @@ defmodule KSeF.MixProject do
       aliases: aliases(),
       test_coverage: [
         summary: [threshold: 85],
-        # `mix ksef.server` is developer tooling that blocks forever by design.
-        ignore_modules: [Mix.Tasks.Ksef.Server, Mix.Tasks.Ksef.CheckEndpoints]
+        # `mix eh_ksef.server` is developer tooling that blocks forever by design.
+        ignore_modules: [Mix.Tasks.EhKsef.Server, Mix.Tasks.EhKsef.CheckEndpoints]
       ],
       dialyzer: dialyzer(),
-      name: "KSeF",
+      name: "EhKsef",
       description: description(),
       package: package(),
       docs: docs(),
@@ -31,7 +31,7 @@ defmodule KSeF.MixProject do
   def application do
     [
       extra_applications: [:logger, :public_key, :crypto, :xmerl, :inets],
-      mod: {KSeF.Application, []}
+      mod: {EhKsef.Application, []}
     ]
   end
 
@@ -65,7 +65,7 @@ defmodule KSeF.MixProject do
       {:jason, "~> 1.4", optional: true},
 
       # --- Optional: QR code rendering -------------------------------------
-      # KSeF.QR builds the verification links unaided; this only draws them.
+      # EhKsef.QR builds the verification links unaided; this only draws them.
       {:eqrcode, "~> 0.2", optional: true},
 
       # --- Optional: headless HTTP service --------------------------------
@@ -127,14 +127,14 @@ defmodule KSeF.MixProject do
       ],
       groups_for_extras: [Guides: ~r"guides/"],
       groups_for_modules: [
-        Core: [KSeF, KSeF.Config, KSeF.Error, KSeF.Limits, KSeF.Types, KSeF.Telemetry],
-        Authentication: ~r"^KSeF\.(Auth|Session|Credential|TokenStore)",
-        Certificates: ~r"^KSeF\.Certificates",
-        Invoices: ~r"^KSeF\.(Invoice|Invoices)",
-        "Sending sessions": ~r"^KSeF\.(Sessions|UPO)",
-        "Crypto & signing": ~r"^KSeF\.(Crypto|Signer|KeyStore|PKCS12)",
-        Transport: ~r"^KSeF\.(HTTP|RateLimiter)",
-        "Headless server": ~r"^KSeF\.Server"
+        Core: [EhKsef, EhKsef.Config, EhKsef.Error, EhKsef.Limits, EhKsef.Types, EhKsef.Telemetry],
+        Authentication: ~r"^EhKsef\.(Auth|Session|Credential|TokenStore)",
+        Certificates: ~r"^EhKsef\.Certificates",
+        Invoices: ~r"^EhKsef\.(Invoice|Invoices)",
+        "Sending sessions": ~r"^EhKsef\.(Sessions|UPO)",
+        "Crypto & signing": ~r"^EhKsef\.(Crypto|Signer|KeyStore|PKCS12)",
+        Transport: ~r"^EhKsef\.(HTTP|RateLimiter)",
+        "Headless server": ~r"^EhKsef\.Server"
       ]
     ]
   end

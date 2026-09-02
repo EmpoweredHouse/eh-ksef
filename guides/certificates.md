@@ -21,11 +21,11 @@ a certificate, because the enrolment data is derived from the certificate you si
 with — and there isn't one.
 
 ```elixir
-{:ok, limits} = KSeF.Certificates.limits(config, session)
+{:ok, limits} = EhKsef.Certificates.limits(config, session)
 
 if limits.can_request? do
   {:ok, certificate, private_key} =
-    KSeF.Certificates.request(config, session, name: "Billing integration")
+    EhKsef.Certificates.request(config, session, name: "Billing integration")
 end
 ```
 
@@ -49,30 +49,30 @@ or an HSM — not a repository.
 ### Driving the steps
 
 ```elixir
-{:ok, data} = KSeF.Certificates.enrollment_data(config, session)
-{:ok, csr, private_key} = KSeF.Certificates.CSR.build(data, key_type: :ec)
-{:ok, enrollment} = KSeF.Certificates.enroll(config, session, csr, name: "Billing")
-{:ok, issued} = KSeF.Certificates.await(config, session, enrollment)
-{:ok, [certificate]} = KSeF.Certificates.retrieve(config, session, [issued.certificate_serial_number])
+{:ok, data} = EhKsef.Certificates.enrollment_data(config, session)
+{:ok, csr, private_key} = EhKsef.Certificates.CSR.build(data, key_type: :ec)
+{:ok, enrollment} = EhKsef.Certificates.enroll(config, session, csr, name: "Billing")
+{:ok, issued} = EhKsef.Certificates.await(config, session, enrollment)
+{:ok, [certificate]} = EhKsef.Certificates.retrieve(config, session, [issued.certificate_serial_number])
 ```
 
 The distinguished name comes from `enrollment_data/2` and must be used unchanged;
-`KSeF.Certificates.CSR` offers no way to alter it, because KSeF rejects any deviation.
+`EhKsef.Certificates.CSR` offers no way to alter it, because KSeF rejects any deviation.
 
 EC P-256 is the default and what the Ministry recommends; RSA-2048 is also accepted.
 
 ## Managing
 
 ```elixir
-{:ok, certificates, _has_more?} = KSeF.Certificates.query(config, session, status: :active)
+{:ok, certificates, _has_more?} = EhKsef.Certificates.query(config, session, status: :active)
 
 {:ok, expiring, _more?} =
-  KSeF.Certificates.query(config, session,
+  EhKsef.Certificates.query(config, session,
     status: :active,
     expires_after: DateTime.add(DateTime.utc_now(), 30, :day)
   )
 
-:ok = KSeF.Certificates.revoke(config, session, serial, reason: :key_compromise)
+:ok = EhKsef.Certificates.revoke(config, session, serial, reason: :key_compromise)
 ```
 
 Revocation is permanent, and unavailable to a token-authenticated session. Use
@@ -83,13 +83,13 @@ it is worth recording accurately.
 
 ```elixir
 credential =
-  KSeF.Credential.Certificate.new(
+  EhKsef.Credential.Certificate.new(
     nip: nip,
     key: File.read!("ksef.key") |> X509.PrivateKey.from_pem!(),
     certificate: File.read!("ksef.crt") |> X509.Certificate.from_pem!()
   )
 
-{:ok, session} = KSeF.Auth.authenticate(config, credential)
+{:ok, session} = EhKsef.Auth.authenticate(config, credential)
 ```
 
 This is the usual arrangement for an unattended integration that needs the signature
@@ -101,4 +101,4 @@ with the KSeF certificate from then on.
 The CSR is built with a hand-rolled DER encoder rather than `X509.CSR.new/2`. OTP's
 ASN.1 module resolves X.500 attribute types through a closed table and cannot encode
 `organizationIdentifier` (2.5.4.97), which every company-seal enrolment requires. The
-encoder is cross-verified against OpenSSL in the test suite. See `KSeF.X509.DER`.
+encoder is cross-verified against OpenSSL in the test suite. See `EhKsef.X509.DER`.

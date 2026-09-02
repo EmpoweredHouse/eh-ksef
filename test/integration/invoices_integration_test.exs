@@ -1,4 +1,4 @@
-defmodule KSeF.InvoicesIntegrationTest do
+defmodule EhKsef.InvoicesIntegrationTest do
   @moduledoc """
   The full invoice round trip against the real KSeF TEST environment: build FA(3)
   XML, encrypt it, send it, wait for KSeF to accept it, collect the UPO, then find
@@ -11,7 +11,7 @@ defmodule KSeF.InvoicesIntegrationTest do
   the judge.
   """
 
-  use KSeF.IntegrationCase
+  use EhKsef.IntegrationCase
 
   @moduletag timeout: :timer.minutes(15)
 
@@ -53,7 +53,7 @@ defmodule KSeF.InvoicesIntegrationTest do
       """
 
       assert ksef_number = accepted.ksef_number
-      assert {:ok, _parsed} = KSeF.Invoice.Number.validate(ksef_number, nip: nip)
+      assert {:ok, _parsed} = EhKsef.Invoice.Number.validate(ksef_number, nip: nip)
 
       # --- the UPO, which is the legal proof of receipt ---------------------
       assert :ok = Sessions.close(config, session, sending)
@@ -72,8 +72,8 @@ defmodule KSeF.InvoicesIntegrationTest do
           interval: 5_000
         )
 
-      assert {:ok, upo} = KSeF.UPO.parse(upo_xml)
-      assert ksef_number in KSeF.UPO.ksef_numbers(upo)
+      assert {:ok, upo} = EhKsef.UPO.parse(upo_xml)
+      assert ksef_number in EhKsef.UPO.ksef_numbers(upo)
 
       assert entry = Enum.find(upo.entries, &(&1.ksef_number == ksef_number))
       assert entry.invoice_number == number
@@ -82,7 +82,7 @@ defmodule KSeF.InvoicesIntegrationTest do
 
       # --- fetch it back by KSeF number -------------------------------------
       assert {:ok, fetched} = Invoices.get(config, session, ksef_number)
-      assert {:ok, invoice} = KSeF.Invoice.Parser.parse(fetched)
+      assert {:ok, invoice} = EhKsef.Invoice.Parser.parse(fetched)
       assert invoice.number == number
       assert invoice.seller.nip == nip
 
@@ -149,10 +149,10 @@ defmodule KSeF.InvoicesIntegrationTest do
         assert is_boolean(package.truncated?)
 
         for {ksef_number, xml} <- package.invoices do
-          assert {:ok, _parts} = KSeF.Invoice.Number.validate(ksef_number)
+          assert {:ok, _parts} = EhKsef.Invoice.Number.validate(ksef_number)
           assert xml =~ "<Faktura"
           # Decryption produced well-formed XML, not plausible-looking noise.
-          assert {:ok, invoice} = KSeF.Invoice.Parser.parse(xml)
+          assert {:ok, invoice} = EhKsef.Invoice.Parser.parse(xml)
           assert is_binary(invoice.number)
         end
 

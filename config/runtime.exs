@@ -60,8 +60,8 @@ if config_env() == :prod do
     ]
     |> Enum.reject(fn {_key, value} -> is_nil(value) end)
 
-  # `KSeF.Server.Endpoint` validates the rest and refuses to start on anything
+  # `EhKsef.Server.Endpoint` validates the rest and refuses to start on anything
   # missing or malformed, so the container fails at boot rather than on the first
   # request.
-  config :ksef, KSeF.Server, options
+  config :eh_ksef, EhKsef.Server, options
 end

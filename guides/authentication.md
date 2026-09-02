@@ -9,9 +9,9 @@ An accountant with a personal qualified certificate authenticates as themselves 
 works in the context of each client's NIP. KSeF checks that a permission links the two.
 
 ```elixir
-KSeF.Context.nip("5265877635")
-KSeF.Context.internal_id("5265877635-00001")   # a subordinate unit
-KSeF.Context.nip_vat_ue("5265877635-DE123456789")
+EhKsef.Context.nip("5265877635")
+EhKsef.Context.internal_id("5265877635-00001")   # a subordinate unit
+EhKsef.Context.nip_vat_ue("5265877635-DE123456789")
 ```
 
 ## The handshake
@@ -26,28 +26,28 @@ Authentication is asynchronous, in four steps:
 4. POST /auth/token/redeem     exchange for the token pair
 ```
 
-`KSeF.Auth.authenticate/3` runs all four. It blocks while polling.
+`EhKsef.Auth.authenticate/3` runs all four. It blocks while polling.
 
 ### Driving it yourself
 
 A web handler that hands the document to a browser signing applet cannot block. Drive
-the steps and keep the `KSeF.Auth.Operation` between requests:
+the steps and keep the `EhKsef.Auth.Operation` between requests:
 
 ```elixir
-{:ok, challenge} = KSeF.Auth.challenge(config)
+{:ok, challenge} = EhKsef.Auth.challenge(config)
 
 document =
   challenge
-  |> KSeF.Auth.TokenRequest.new(KSeF.Context.nip(nip))
-  |> KSeF.Auth.TokenRequest.to_xml()
+  |> EhKsef.Auth.TokenRequest.new(EhKsef.Context.nip(nip))
+  |> EhKsef.Auth.TokenRequest.to_xml()
 
 # ... the browser signs `document` and posts it back ...
 
-{:ok, operation} = KSeF.Credential.Certificate.submit(credential, challenge, config)
+{:ok, operation} = EhKsef.Credential.Certificate.submit(credential, challenge, config)
 # store `operation`, return to the user
 
-case KSeF.Auth.status(config, operation) do
-  {:ok, :completed} -> KSeF.Auth.redeem(config, operation)
+case EhKsef.Auth.status(config, operation) do
+  {:ok, :completed} -> EhKsef.Auth.redeem(config, operation)
   {:ok, :pending} -> :keep_waiting
   {:error, error} -> {:error, error}
 end
@@ -57,7 +57,7 @@ end
 
 **Failure is reported in the body.** `GET /auth/{referenceNumber}` answers HTTP 200
 whether authentication succeeded or failed; the outcome is `status.code` in the body.
-`KSeF.Auth.status/3` interprets it, so you never see a success tuple for a rejected
+`EhKsef.Auth.status/3` interprets it, so you never see a success tuple for a rejected
 signature.
 
 **Tokens can be redeemed once.** `POST /auth/token/redeem` will not hand over the pair
@@ -67,25 +67,25 @@ after a response that was actually delivered loses the session permanently.
 ## Sessions
 
 ```elixir
-KSeF.Session.valid?(session)        # is the access token still usable?
-KSeF.Session.refreshable?(session)  # can it be renewed without re-authenticating?
-{:ok, session} = KSeF.Auth.refresh(config, session)
+EhKsef.Session.valid?(session)        # is the access token still usable?
+EhKsef.Session.refreshable?(session)  # can it be renewed without re-authenticating?
+{:ok, session} = EhKsef.Auth.refresh(config, session)
 ```
 
 A refresh rejected with 401 or 403 means the permission behind the session was
-withdrawn. Retrying cannot help; authenticate again. `KSeF.Error.reauth_required?/1`
+withdrawn. Retrying cannot help; authenticate again. `EhKsef.Error.reauth_required?/1`
 tells them apart.
 
 KSeF caps concurrent sessions per context, so revoke what you finish with:
 
 ```elixir
-:ok = KSeF.Auth.revoke_current_session(config, session)
-{:ok, open} = KSeF.Auth.list_sessions(config, session)
+:ok = EhKsef.Auth.revoke_current_session(config, session)
+{:ok, open} = EhKsef.Auth.list_sessions(config, session)
 ```
 
 ## Signing options
 
-`KSeF.Signer.XmlDSig` produces an enveloped XAdES-BES signature in pure Elixir.
+`EhKsef.Signer.XmlDSig` produces an enveloped XAdES-BES signature in pure Elixir.
 
 | Key | Algorithm | Notes |
 | --- | --- | --- |
@@ -97,7 +97,7 @@ credential = %{credential | signer_options: [digest: :sha512, signature_algorith
 ```
 
 For a key you cannot export — a smartcard, an HSM, a remote signing service —
-implement `KSeF.Signer` and set `signer:` on the config.
+implement `EhKsef.Signer` and set `signer:` on the config.
 
 ### Test certificates
 

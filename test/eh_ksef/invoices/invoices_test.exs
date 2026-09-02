@@ -1,0 +1,469 @@
+defmodule EhKsef.InvoicesTest do
+  use EhKsef.Case, async: true
+
+  doctest EhKsef.Invoices.Export
+  doctest EhKsef.Invoices.Metadata
+  doctest EhKsef.Invoices.Page
+  doctest EhKsef.Invoices.Query
+
+  alias EhKsef.Invoices
+  alias EhKsef.Invoices.{Export, Query}
+
+  setup do
+    filters =
+      Query.new(
+        subject_type: :subject2,
+        date_from: ~U[2026-08-01 00:00:00Z],
+        date_to: ~U[2026-08-31 23:59:59Z]
+      )
+
+    {:ok, session: %EhKsef.Session{access_token: "access-token"}, filters: filters}
+  end
+
+  defp invoice(ksef_number, storage_date) do
+    %{
+      "ksefNumber" => ksef_number,
+      "invoiceNumber" => "FV/#{ksef_number}",
+      "permanentStorageDate" => DateTime.to_iso8601(storage_date),
+      "grossAmount" => 1230.0,
+      "currency" => "PLN",
+      "invoiceType" => "Vat"
+    }
+  end
+
+  describe "query_metadata/4" do
+    test "sends paging and the filter body", ctx do
+      test_pid = self()
+
+      stub_with(fn conn ->
+        assert conn.request_path == "/v2/invoices/query/metadata"
+        assert conn.query_string == "pageOffset=0&pageSize=25&sortOrder=Asc"
+
+        {:ok, body, conn} = Conn.read_body(conn)
+        send(test_pid, {:body, Jason.decode!(body)})
+
+        Req.Test.json(conn, %{"invoices" => [], "hasMore" => false, "isTruncated" => false})
+      end)
+
+      assert {:ok, page} =
+               Invoices.query_metadata(ctx.config, ctx.session, ctx.filters, page_size: 25)
+
+      assert page.invoices == []
+
+      assert_received {:body, body}
+      assert body["subjectType"] == "Subject2"
+      assert body["dateRange"]["dateType"] == "PermanentStorage"
+      assert body["dateRange"]["from"] == "2026-08-01T00:00:00Z"
+    end
+
+    test "decodes invoices with Decimal amounts", ctx do
+      stub_json(%{
+        "invoices" => [invoice("5265877635-20260901-01ABCDEF1234-7A", ~U[2026-08-05 10:00:00Z])],
+        "hasMore" => false,
+        "isTruncated" => false
+      })
+
+      assert {:ok, page} = Invoices.query_metadata(ctx.config, ctx.session, ctx.filters)
+      assert [metadata] = page.invoices
+      assert %Decimal{} = metadata.gross_amount
+      assert Decimal.equal?(metadata.gross_amount, Decimal.new("1230.0"))
+    end
+
+    test "accepts a keyword list instead of a Query struct", ctx do
+      stub_json(%{"invoices" => [], "hasMore" => false})
+
+      assert {:ok, _page} =
+               Invoices.query_metadata(ctx.config, ctx.session,
+                 subject_type: :subject1,
+                 date_from: ~U[2026-08-01 00:00:00Z]
+               )
+    end
+
+    test "rejects a backwards date range before making a request", ctx do
+      # It cannot match anything, so catching it here saves a request and a
+      # Polish error message.
+      assert {:error, %EhKsef.Error{kind: :validation, message: message}} =
+               EhKsef.Invoices.Query.new_safe(
+                 subject_type: :subject1,
+                 date_from: ~U[2026-09-01 00:00:00Z],
+                 date_to: ~U[2026-08-01 00:00:00Z]
+               )
+
+      assert message =~ "is before date_from"
+      _ = ctx
+    end
+
+    test "rejects an unknown invoice type before making a request", ctx do
+      # Typed as a plain atom, an unknown type slipped through validation and blew
+      # up with a KeyError while the request body was being built.
+      assert {:error, %NimbleOptions.ValidationError{} = error} =
+               EhKsef.Invoices.Query.new_safe(
+                 subject_type: :subject1,
+                 date_from: ~U[2026-08-01 00:00:00Z],
+                 invoice_types: [:vat, :credit_note]
+               )
+
+      assert Exception.message(error) =~ "invoice_types"
+      _ = ctx
+    end
+
+    test "rejects a page size above the cap before making a request", ctx do
+      # KSeF caps pageSize at 100; sending more is rejected remotely, which costs
+      # a request and returns a Polish error message.
+      assert {:error, %EhKsef.Error{kind: :validation, message: message}} =
+               Invoices.query_metadata(ctx.config, ctx.session, ctx.filters, page_size: 5_000)
+
+      assert message =~ "between 1 and 100"
+
+      assert {:error, %EhKsef.Error{kind: :validation}} =
+               Invoices.query_metadata(ctx.config, ctx.session, ctx.filters, page_size: 0)
+    end
+
+    test "rejects invalid filters before making a request", ctx do
+      assert_raise NimbleOptions.ValidationError, fn ->
+        Invoices.query_metadata(ctx.config, ctx.session, subject_type: :nonsense)
+      end
+    end
+  end
+
+  describe "stream_metadata/4 paging" do
+    test "follows hasMore by advancing the offset", ctx do
+      stub_with(fn conn ->
+        offset =
+          conn.query_string
+          |> URI.decode_query()
+          |> Map.fetch!("pageOffset")
+          |> String.to_integer()
+
+        if offset < 2 do
+          Req.Test.json(conn, %{
+            "invoices" => [invoice("inv-#{offset}", ~U[2026-08-05 10:00:00Z])],
+            "hasMore" => true,
+            "isTruncated" => false
+          })
+        else
+          Req.Test.json(conn, %{"invoices" => [], "hasMore" => false, "isTruncated" => false})
+        end
+      end)
+
+      numbers =
+        ctx.config
+        |> Invoices.stream_metadata(ctx.session, ctx.filters)
+        |> Enum.map(& &1.ksef_number)
+
+      assert numbers == ["inv-0", "inv-1"]
+    end
+
+    test "re-anchors the date range when truncated instead of advancing the offset", ctx do
+      # The 10 000-record cap: advancing the offset cannot reach the rest, so the
+      # stream must move dateRange.from forward and reset the offset.
+      test_pid = self()
+
+      stub_with(fn conn ->
+        {:ok, body, conn} = Conn.read_body(conn)
+        decoded = Jason.decode!(body)
+        query = URI.decode_query(conn.query_string)
+        send(test_pid, {:request, decoded["dateRange"]["from"], query["pageOffset"]})
+
+        case decoded["dateRange"]["from"] do
+          "2026-08-01T00:00:00Z" ->
+            Req.Test.json(conn, %{
+              "invoices" => [invoice("first", ~U[2026-08-10 10:00:00Z])],
+              "hasMore" => true,
+              "isTruncated" => true
+            })
+
+          _reanchored ->
+            Req.Test.json(conn, %{
+              "invoices" => [invoice("second", ~U[2026-08-20 10:00:00Z])],
+              "hasMore" => false,
+              "isTruncated" => false
+            })
+        end
+      end)
+
+      numbers =
+        ctx.config
+        |> Invoices.stream_metadata(ctx.session, ctx.filters)
+        |> Enum.map(& &1.ksef_number)
+
+      assert numbers == ["first", "second"]
+
+      assert_received {:request, "2026-08-01T00:00:00Z", "0"}
+      # Re-anchored to the newest record seen, with the offset reset.
+      assert_received {:request, "2026-08-10T10:00:00Z", "0"}
+    end
+
+    test "stops rather than looping when a truncated page yields no cursor", ctx do
+      count = :counters.new(1, [])
+
+      stub_with(fn conn ->
+        :counters.add(count, 1, 1)
+        # Truncated, but no dates: re-anchoring is impossible.
+        Req.Test.json(conn, %{
+          "invoices" => [%{"ksefNumber" => "no-date"}],
+          "hasMore" => true,
+          "isTruncated" => true
+        })
+      end)
+
+      numbers =
+        ctx.config
+        |> Invoices.stream_metadata(ctx.session, ctx.filters)
+        |> Enum.map(& &1.ksef_number)
+
+      assert numbers == ["no-date"]
+      assert :counters.get(count, 1) == 1
+    end
+
+    test "never moves the cursor backwards", ctx do
+      stub_with(fn conn ->
+        {:ok, body, conn} = Conn.read_body(conn)
+        from = Jason.decode!(body)["dateRange"]["from"]
+
+        # An out-of-order record dated *before* the window start would move a naive
+        # cursor backwards and loop forever.
+        assert from == "2026-08-01T00:00:00Z"
+
+        Req.Test.json(conn, %{
+          "invoices" => [invoice("stale", ~U[2026-07-01 10:00:00Z])],
+          "hasMore" => true,
+          "isTruncated" => true
+        })
+      end)
+
+      assert ["stale"] =
+               ctx.config
+               |> Invoices.stream_metadata(ctx.session, ctx.filters)
+               |> Enum.map(& &1.ksef_number)
+    end
+
+    test "chunks a range wider than KSeF accepts", ctx do
+      test_pid = self()
+
+      filters =
+        Query.new(
+          subject_type: :subject1,
+          date_from: ~U[2026-01-01 00:00:00Z],
+          date_to: ~U[2026-12-31 23:59:59Z]
+        )
+
+      stub_with(fn conn ->
+        {:ok, body, conn} = Conn.read_body(conn)
+        range = Jason.decode!(body)["dateRange"]
+        send(test_pid, {:window, range["from"], range["to"]})
+
+        Req.Test.json(conn, %{"invoices" => [], "hasMore" => false, "isTruncated" => false})
+      end)
+
+      Enum.to_list(Invoices.stream_metadata(ctx.config, ctx.session, filters))
+
+      assert_received {:window, "2026-01-01T00:00:00Z", to}
+      # 89 days, the widest range KSeF accepts.
+      assert to == "2026-03-31T00:00:00Z"
+      assert_received {:window, "2026-03-31T00:00:00Z", _next}
+    end
+
+    test "an empty page ends the window even when hasMore says otherwise", ctx do
+      # This is the runaway: with `hasMore: true` and no invoices the offset never
+      # advanced, so the identical request repeated 10 000 times.
+      count = :counters.new(1, [])
+
+      stub_with(fn conn ->
+        :counters.add(count, 1, 1)
+        Req.Test.json(conn, %{"invoices" => [], "hasMore" => true, "isTruncated" => false})
+      end)
+
+      assert [] =
+               ctx.config
+               |> Invoices.stream_metadata(ctx.session, ctx.filters)
+               |> Enum.to_list()
+
+      assert :counters.get(count, 1) == 1
+    end
+
+    test "an open-ended range still terminates", ctx do
+      # Without a :date_to, and with no high-water mark, the walk used to advance
+      # through empty windows until the internal page cap — 10 000 requests.
+      count = :counters.new(1, [])
+
+      stub_with(fn conn ->
+        :counters.add(count, 1, 1)
+        Req.Test.json(conn, %{"invoices" => [], "hasMore" => false, "isTruncated" => false})
+      end)
+
+      filters =
+        Query.new(
+          subject_type: :subject1,
+          date_from: DateTime.add(DateTime.utc_now(), -30, :day)
+        )
+
+      assert [] =
+               ctx.config
+               |> Invoices.stream_metadata(ctx.session, filters)
+               |> Enum.to_list()
+
+      # One window covers 30 days; the walk must stop at "now".
+      assert :counters.get(count, 1) == 1
+    end
+
+    test "is lazy — taking a few does not fetch everything", ctx do
+      count = :counters.new(1, [])
+
+      stub_with(fn conn ->
+        :counters.add(count, 1, 1)
+
+        Req.Test.json(conn, %{
+          "invoices" =>
+            Enum.map(
+              1..5,
+              &invoice("inv-#{:counters.get(count, 1)}-#{&1}", ~U[2026-08-05 10:00:00Z])
+            ),
+          "hasMore" => true,
+          "isTruncated" => false
+        })
+      end)
+
+      taken =
+        ctx.config
+        |> Invoices.stream_metadata(ctx.session, ctx.filters)
+        |> Enum.take(3)
+
+      assert length(taken) == 3
+      assert :counters.get(count, 1) == 1
+    end
+
+    test "raises rather than silently ending the stream on an API error", ctx do
+      # Swallowing this would look exactly like "no more invoices", which is the
+      # one failure mode a sync library must not have.
+      stub_json(%{"title" => "Unauthorized"}, status: 401)
+
+      assert_raise EhKsef.Error, ~r/unauthorized/, fn ->
+        ctx.config
+        |> Invoices.stream_metadata(ctx.session, ctx.filters)
+        |> Enum.to_list()
+      end
+    end
+
+    test "stop_at_hwm stops at the high-water mark", ctx do
+      test_pid = self()
+
+      filters =
+        Query.new(
+          subject_type: :subject1,
+          date_from: ~U[2026-01-01 00:00:00Z],
+          date_to: ~U[2026-12-31 23:59:59Z]
+        )
+
+      stub_with(fn conn ->
+        {:ok, body, conn} = Conn.read_body(conn)
+        send(test_pid, {:window, Jason.decode!(body)["dateRange"]["from"]})
+
+        Req.Test.json(conn, %{
+          "invoices" => [],
+          "hasMore" => false,
+          "isTruncated" => false,
+          "permanentStorageHwmDate" => "2026-02-01T00:00:00Z"
+        })
+      end)
+
+      Enum.to_list(Invoices.stream_metadata(ctx.config, ctx.session, filters, stop_at_hwm: true))
+
+      assert_received {:window, "2026-01-01T00:00:00Z"}
+      # The first window already runs past the high-water mark, so it stops there.
+      refute_received {:window, _another}
+    end
+  end
+
+  describe "get/3" do
+    test "returns the invoice XML untouched", ctx do
+      xml = ~s(<?xml version="1.0"?><Faktura><P_1>2026-09-01</P_1></Faktura>)
+
+      stub_with(fn conn ->
+        assert conn.request_path == "/v2/invoices/ksef/5265877635-20260901-01ABCDEF1234-7A"
+
+        conn
+        |> Conn.put_resp_content_type("application/xml")
+        |> Conn.send_resp(200, xml)
+      end)
+
+      assert {:ok, ^xml} =
+               Invoices.get(ctx.config, ctx.session, "5265877635-20260901-01ABCDEF1234-7A")
+    end
+
+    test "surfaces a not-found error", ctx do
+      stub_json(%{"title" => "Not Found"}, status: 404)
+
+      assert {:error, %EhKsef.Error{kind: :not_found}} =
+               Invoices.get(ctx.config, ctx.session, "missing")
+    end
+  end
+
+  describe "export/4" do
+    setup %{config: config} do
+      {certificate, _key} = EhKsef.KeyStore.Static.self_signed(:symmetric_key_encryption)
+      :ok = EhKsef.KeyStore.Static.put_certificates([certificate])
+
+      {:ok, config: %{config | key_store: EhKsef.KeyStore.Static}}
+    end
+
+    test "sends the encryption parameters but never the raw key", ctx do
+      test_pid = self()
+
+      stub_with(fn conn ->
+        assert conn.request_path == "/v2/invoices/exports"
+        {:ok, body, conn} = Conn.read_body(conn)
+        send(test_pid, {:raw, body, Jason.decode!(body)})
+
+        conn |> Conn.put_status(201) |> Req.Test.json(%{"referenceNumber" => "20260901-EX-ABC"})
+      end)
+
+      assert {:ok, export, encryption} =
+               Invoices.export_with_encryption(ctx.config, ctx.session, ctx.filters)
+
+      assert export.reference_number == "20260901-EX-ABC"
+
+      assert_received {:raw, raw, body}
+      assert body["encryption"]["encryptedSymmetricKey"]
+      assert body["encryption"]["initializationVector"]
+      refute raw =~ Base.encode64(encryption.key)
+    end
+
+    test "await_export returns once the package is ready", ctx do
+      count = :counters.new(1, [])
+
+      stub_with(fn conn ->
+        :counters.add(count, 1, 1)
+
+        if :counters.get(count, 1) < 2 do
+          Req.Test.json(conn, %{"status" => %{"code" => 150, "description" => "W trakcie"}})
+        else
+          Req.Test.json(conn, %{
+            "status" => %{"code" => 200, "description" => "Zakończony"},
+            "package" => %{
+              "invoiceCount" => 1,
+              "isTruncated" => false,
+              "parts" => [%{"ordinalNumber" => 1, "url" => "https://example.test/1"}]
+            }
+          })
+        end
+      end)
+
+      export = %Export{reference_number: "20260901-EX-ABC"}
+
+      assert {:ok, ready} =
+               Invoices.await_export(ctx.config, ctx.session, export, interval: 1, timeout: 1_000)
+
+      assert Export.ready?(ready)
+    end
+
+    test "await_export reports a failure with KSeF's code", ctx do
+      stub_json(%{"status" => %{"code" => 500, "description" => "Błąd generowania"}})
+
+      export = %Export{reference_number: "20260901-EX-ABC"}
+
+      assert {:error, %EhKsef.Error{code: 500, message: "Błąd generowania"}} =
+               Invoices.await_export(ctx.config, ctx.session, export, interval: 1, timeout: 5_000)
+    end
+  end
+end

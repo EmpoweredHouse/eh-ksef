@@ -1,4 +1,4 @@
-defmodule KSeF.OfflineQRIntegrationTest do
+defmodule EhKsef.OfflineQRIntegrationTest do
   @moduledoc """
   Offline invoicing and the QR verification codes, against the real KSeF TEST
   environment.
@@ -27,7 +27,7 @@ defmodule KSeF.OfflineQRIntegrationTest do
   this purpose by design.
   """
 
-  use KSeF.IntegrationCase
+  use EhKsef.IntegrationCase
 
   @moduletag timeout: :timer.minutes(20)
 
@@ -99,16 +99,16 @@ defmodule KSeF.OfflineQRIntegrationTest do
 
       {ksef_number, _submitted} = send_and_await(config, session, xml)
 
-      url = KSeF.QR.invoice_url(config, nip, issue_date, xml)
+      url = EhKsef.QR.invoice_url(config, nip, issue_date, xml)
 
       assert url =~ "https://qr-test.ksef.mf.gov.pl/invoice/#{nip}/"
       # Once the number is known it goes beneath the code; OFFLINE until then.
-      assert KSeF.QR.label(ksef_number) == ksef_number
+      assert EhKsef.QR.label(ksef_number) == ksef_number
 
       # The hash identifies the invoice, so check it against the copy KSeF stored
       # rather than only against our local bytes.
       assert {:ok, stored} = Invoices.get(config, session, ksef_number)
-      assert KSeF.QR.invoice_hash(stored) == KSeF.QR.invoice_hash(xml)
+      assert EhKsef.QR.invoice_hash(stored) == EhKsef.QR.invoice_hash(xml)
 
       # The QR service can only be asked whether it routes the path shape.
       assert {:ok, status} = fetch_status(config, url)
@@ -118,7 +118,7 @@ defmodule KSeF.OfflineQRIntegrationTest do
     test "a malformed path is not routed at all", %{config: config} do
       # The service answers 200 for any *well-formed* path, valid or not, so this
       # only shows the routing boundary exists. See the moduledoc.
-      url = KSeF.QR.host(config.environment) <> "/invoice/nonsense"
+      url = EhKsef.QR.host(config.environment) <> "/invoice/nonsense"
 
       assert {:ok, 404} = fetch_status(config, url)
     end
@@ -136,8 +136,8 @@ defmodule KSeF.OfflineQRIntegrationTest do
       xml = sample_invoice(nip, number: "QR2/#{System.unique_integer([:positive])}")
 
       assert {:ok, url} =
-               KSeF.QR.certificate_url(config, xml,
-                 context: KSeF.Context.nip(nip),
+               EhKsef.QR.certificate_url(config, xml,
+                 context: EhKsef.Context.nip(nip),
                  seller_nip: nip,
                  serial_number: serial,
                  key: key
@@ -156,7 +156,7 @@ defmodule KSeF.OfflineQRIntegrationTest do
 
       {payload, signature} = split_signature(url)
 
-      assert KSeF.Crypto.Signature.verify(payload, signature, public_key, :sha256, :ecdsa),
+      assert EhKsef.Crypto.Signature.verify(payload, signature, public_key, :sha256, :ecdsa),
              "the KOD II signature does not verify against the certificate KSeF issued"
 
       # The service routes it too.
@@ -173,8 +173,8 @@ defmodule KSeF.OfflineQRIntegrationTest do
       impostor = X509.PrivateKey.new_ec(:secp256r1)
 
       assert {:ok, url} =
-               KSeF.QR.certificate_url(config, sample_invoice(nip),
-                 context: KSeF.Context.nip(nip),
+               EhKsef.QR.certificate_url(config, sample_invoice(nip),
+                 context: EhKsef.Context.nip(nip),
                  seller_nip: nip,
                  serial_number: serial,
                  key: impostor
@@ -187,7 +187,7 @@ defmodule KSeF.OfflineQRIntegrationTest do
 
       {payload, signature} = split_signature(url)
 
-      refute KSeF.Crypto.Signature.verify(payload, signature, public_key, :sha256, :ecdsa)
+      refute EhKsef.Crypto.Signature.verify(payload, signature, public_key, :sha256, :ecdsa)
     end
   end
 
@@ -247,7 +247,7 @@ defmodule KSeF.OfflineQRIntegrationTest do
   end
 
   # The signed payload is the URL without its scheme and without the trailing
-  # signature segment; see KSeF.QR.certificate_url/3.
+  # signature segment; see EhKsef.QR.certificate_url/3.
   defp split_signature(url) do
     {offset, _length} = url |> :binary.matches("/") |> List.last()
     <<payload::binary-size(offset), "/", signature::binary>> = url
@@ -257,16 +257,16 @@ defmodule KSeF.OfflineQRIntegrationTest do
   end
 
   defp issue_date_of(xml) do
-    {:ok, invoice} = KSeF.Invoice.Parser.parse(xml)
+    {:ok, invoice} = EhKsef.Invoice.Parser.parse(xml)
     invoice.issue_date
   end
 
   # The QR service is a separate host from the API, so it is reached directly
-  # rather than through KSeF.HTTP, and only its status code matters here.
+  # rather than through EhKsef.HTTP, and only its status code matters here.
   defp fetch_status(config, url) do
-    request = %KSeF.HTTP.Request{method: :get, path: "/qr", raw_url: url, idempotent?: true}
+    request = %EhKsef.HTTP.Request{method: :get, path: "/qr", raw_url: url, idempotent?: true}
 
-    case KSeF.HTTP.request(request, %{config | max_retries: 0}) do
+    case EhKsef.HTTP.request(request, %{config | max_retries: 0}) do
       {:ok, response} -> {:ok, response.status}
       {:error, error} -> {:error, error}
     end

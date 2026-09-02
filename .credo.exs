@@ -25,9 +25,6 @@
           {Credo.Check.Design.AliasUsage, [if_nested_deeper_than: 3]}
         ],
         disabled: [
-          # "KSeF" is a proper noun with irregular casing; this check would
-          # insist on `Ksef`, which is not how the system is spelled.
-          {Credo.Check.Readability.ModuleNames, []},
           # Tags are tracked as issues rather than failing the build.
           {Credo.Check.Design.TagTODO, []},
           {Credo.Check.Design.TagFIXME, []}

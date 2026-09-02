@@ -1,4 +1,4 @@
-defmodule KSeF.CertificatesIntegrationTest do
+defmodule EhKsef.CertificatesIntegrationTest do
   @moduledoc """
   KSeF certificate enrolment against the real TEST environment.
 
@@ -12,7 +12,7 @@ defmodule KSeF.CertificatesIntegrationTest do
   these tests use.
   """
 
-  use KSeF.IntegrationCase
+  use EhKsef.IntegrationCase
 
   setup_all %{config: config, nip: nip} do
     {session, ^nip} = authenticate!(config, nip)

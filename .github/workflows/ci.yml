@@ -80,7 +80,7 @@ jobs:
 
       - name: Endpoint coverage
         if: matrix.strict
-        run: mix ksef.check_endpoints
+        run: mix eh_ksef.check_endpoints
 
   dialyzer:
     name: Dialyzer
