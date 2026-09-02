@@ -189,6 +189,34 @@ defmodule EhKsef.Invoices do
   end
 
   @doc """
+  Downloads one invoice and parses it, returning both the XML and the struct.
+
+  `get/3` followed by `EhKsef.Invoice.Parser.parse/2`, which is what almost every
+  caller does. The XML is returned alongside the struct rather than replaced by it:
+  it is the document KSeF actually issued, and the parser covers the common path of a
+  schema with hundreds of optional elements. Keep the XML, index the struct.
+
+  ## Options
+
+  Passed to `EhKsef.Invoice.Parser.parse/2`.
+
+  ## Examples
+
+      {:ok, xml, invoice} = EhKsef.Invoices.get_and_parse(config, session, ksef_number)
+
+      archive(xml)
+      index(invoice.number, invoice.gross_amount)
+  """
+  @spec get_and_parse(EhKsef.Config.t(), Session.t(), EhKsef.Types.ksef_number(), keyword()) ::
+          {:ok, binary(), EhKsef.Invoice.t()} | {:error, EhKsef.Error.t()}
+  def get_and_parse(%EhKsef.Config{} = config, %Session{} = session, ksef_number, opts \\ []) do
+    with {:ok, xml} <- get(config, session, ksef_number),
+         {:ok, invoice} <- EhKsef.Invoice.Parser.parse(xml, opts) do
+      {:ok, xml, invoice}
+    end
+  end
+
+  @doc """
   Starts an asynchronous export of every invoice matching the filters.
 
   Calls `POST /invoices/exports`

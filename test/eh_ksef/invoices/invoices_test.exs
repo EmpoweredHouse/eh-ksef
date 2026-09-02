@@ -82,6 +82,56 @@ defmodule EhKsef.InvoicesTest do
     end
   end
 
+  describe "get_and_parse/4" do
+    @invoice_xml """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <Faktura xmlns="http://crd.gov.pl/wzor/2023/06/29/12648/">
+      <Fa>
+        <KodWaluty>PLN</KodWaluty>
+        <P_1>2026-09-01</P_1>
+        <P_2>FV/2026/09/001</P_2>
+        <P_15>1230.00</P_15>
+      </Fa>
+    </Faktura>
+    """
+
+    test "returns the XML alongside the parsed struct", ctx do
+      stub_raw(@invoice_xml, content_type: "application/xml")
+
+      assert {:ok, xml, invoice} =
+               Invoices.get_and_parse(
+                 ctx.config,
+                 ctx.session,
+                 "5265877635-20260901-01ABCDEF1234-7A"
+               )
+
+      assert invoice.number == "FV/2026/09/001"
+
+      # The XML is the document KSeF issued; the struct covers the common path of a
+      # schema with hundreds of optional elements. Returning only the struct would
+      # quietly throw the document away.
+      assert xml == @invoice_xml
+    end
+
+    test "surfaces a download failure without attempting to parse", ctx do
+      stub_json(%{"title" => "Not Found"}, status: 404)
+
+      assert {:error, %EhKsef.Error{kind: :not_found}} =
+               Invoices.get_and_parse(ctx.config, ctx.session, "nope")
+    end
+
+    test "surfaces a parse failure as a parse failure", ctx do
+      stub_raw("not xml at all", content_type: "application/xml")
+
+      assert {:error, %EhKsef.Error{}} =
+               Invoices.get_and_parse(
+                 ctx.config,
+                 ctx.session,
+                 "5265877635-20260901-01ABCDEF1234-7A"
+               )
+    end
+  end
+
   describe "query_metadata/4" do
     test "sends paging and the filter body", ctx do
       test_pid = self()

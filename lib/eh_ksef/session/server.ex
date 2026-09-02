@@ -32,9 +32,10 @@ defmodule EhKsef.Session.Server do
           credential: credential
         )
 
-      {:ok, session} = EhKsef.Session.Server.session({:org, 42})
+      {:ok, config, session} = EhKsef.Session.Server.fetch({:org, 42})
 
-  `ensure_started/1` is the idempotent version, which is usually what you want.
+  `ensure_started/1` is the idempotent version, which is usually what you want, and
+  `fetch/2` returns the config alongside the session so the two cannot be mismatched.
 
   ## Options
 
@@ -134,6 +135,39 @@ defmodule EhKsef.Session.Server do
 
       pid ->
         GenServer.call(pid, :session, timeout)
+    end
+  end
+
+  @doc """
+  Returns the server's config alongside a valid session, as one pair.
+
+  Every call in this library takes a config and a session, and `session/1` hands back
+  only the session — leaving the caller to supply a config from somewhere else, with
+  nothing checking it is the one the session was authenticated against. Pointing a
+  `:prod` config at a `:test` session is a mistake nothing here would catch, so this
+  returns both from the same place:
+
+      {:ok, config, session} = EhKsef.Session.Server.fetch({:org, 42})
+      {:ok, page} = EhKsef.Invoices.query_metadata(config, session, filters)
+
+  Refreshes the access token if needed, exactly as `session/1` does. Use `session/1`
+  when you are already holding the right config.
+
+  ## Examples
+
+      {:ok, config, session} = EhKsef.Session.Server.fetch({:org, 42})
+      {:ok, result} = EhKsef.Sending.send_all(config, session, [invoice_xml])
+  """
+  @spec fetch(EhKsef.TokenStore.key(), timeout()) ::
+          {:ok, EhKsef.Config.t(), EhKsef.Session.t()} | {:error, EhKsef.Error.t()}
+  def fetch(key, timeout \\ 30_000) do
+    case whereis(key) do
+      nil ->
+        {:error,
+         EhKsef.Error.new(:validation, "no session server is running for #{inspect(key)}")}
+
+      pid ->
+        GenServer.call(pid, :fetch, timeout)
     end
   end
 
@@ -242,6 +276,13 @@ defmodule EhKsef.Session.Server do
   def handle_call(:session, _from, state) do
     case ensure_valid(state) do
       {:ok, state} -> {:reply, {:ok, state.session}, state, state.idle_timeout}
+      {:error, reason, state} -> {:reply, {:error, reason}, state, state.idle_timeout}
+    end
+  end
+
+  def handle_call(:fetch, _from, state) do
+    case ensure_valid(state) do
+      {:ok, state} -> {:reply, {:ok, state.config, state.session}, state, state.idle_timeout}
       {:error, reason, state} -> {:reply, {:error, reason}, state, state.idle_timeout}
     end
   end

@@ -122,8 +122,13 @@ background:
 {:ok, _pid} =
   EhKsef.Session.Server.ensure_started(key: {:org, 42}, config: config, credential: credential)
 
-{:ok, session} = EhKsef.Session.Server.session({:org, 42})
+{:ok, config, session} = EhKsef.Session.Server.fetch({:org, 42})
 ```
+
+`fetch/2` hands back the config the session was authenticated against, together with
+the session. Every call takes both, and pairing a session with a config from
+elsewhere — a `:prod` config against a `:test` session — is a mistake nothing here
+would catch. Use `session/1` when you already hold the right config.
 
 It refreshes ahead of expiry, re-authenticates when KSeF withdraws a permission, and
 revokes on close — KSeF caps concurrent sessions per taxpayer, so abandoning them
@@ -180,13 +185,16 @@ not have.
 ### Downloading
 
 ```elixir
-{:ok, xml} = EhKsef.Invoices.get(config, session, ksef_number)
-{:ok, invoice} = EhKsef.Invoice.Parser.parse(xml)
+{:ok, xml, invoice} = EhKsef.Invoices.get_and_parse(config, session, ksef_number)
 
 invoice.number        #=> "FV/2026/09/001"
 invoice.gross_amount  #=> #Decimal<1230.00>
 invoice.lines         #=> [%EhKsef.Invoice.Line{...}]
 ```
+
+The XML comes back alongside the struct rather than instead of it: it is the document
+KSeF issued, and the parser covers FA(3)'s common path rather than all of it. Store the
+XML, index the struct. `get/3` returns the XML alone.
 
 For many invoices at once, export them as an encrypted package instead of fetching
 one at a time:
