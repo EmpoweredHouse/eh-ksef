@@ -51,7 +51,10 @@ All notable changes to this project are documented here. The format follows
   FA(2) outside TEST before a request is made.
 - `EhKsef.Invoice` and `EhKsef.Invoice.Parser` — FA(2) and FA(3) XML parsed into typed
   structs, with `Decimal` amounts.
-- `EhKsef.Invoice.Builder` — FA(3) generation for the common VAT invoice.
+- `EhKsef.Invoice.Builder` — FA(3) generation for the common VAT invoice, and
+  `validate/2`, which checks any document against an FA XSD locally and reports
+  every complaint as `"<path>: <problem>"` in the same `:details` shape KSeF's own
+  multi-error responses use. The schema is supplied by the caller, not bundled.
 - `EhKsef.Invoice.Number` — KSeF number validation, including real-date and
   NIP-prefix checks.
 - `EhKsef.UPO` — parsing the official confirmation of receipt.

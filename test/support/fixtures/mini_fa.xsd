@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  A deliberately tiny stand-in for the FA(3) schema, used to exercise
+  `EhKsef.Invoice.Builder.validate/2` without committing a 450 KB government file
+  to this repository. It borrows FA's namespace and element names so that the
+  documents in the tests read like invoices, and it is not a subset of FA(3) in
+  any meaningful sense — it exists to prove the validation path and the shape of
+  the errors it reports.
+-->
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema"
+            xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/"
+            targetNamespace="http://crd.gov.pl/wzor/2025/06/25/13775/"
+            elementFormDefault="qualified">
+  <xsd:element name="Faktura">
+    <xsd:complexType>
+      <xsd:sequence>
+        <xsd:element name="Naglowek">
+          <xsd:complexType>
+            <xsd:sequence>
+              <xsd:element name="WariantFormularza" type="xsd:string"/>
+            </xsd:sequence>
+          </xsd:complexType>
+        </xsd:element>
+        <xsd:element name="Fa">
+          <xsd:complexType>
+            <xsd:sequence>
+              <xsd:element name="P_1" type="xsd:date"/>
+              <xsd:element name="P_2" type="xsd:string"/>
+              <xsd:element name="P_15" type="xsd:decimal" minOccurs="0"/>
+            </xsd:sequence>
+          </xsd:complexType>
+        </xsd:element>
+      </xsd:sequence>
+    </xsd:complexType>
+  </xsd:element>
+</xsd:schema>
