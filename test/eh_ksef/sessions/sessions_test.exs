@@ -268,6 +268,63 @@ defmodule EhKsef.SessionsTest do
     end
   end
 
+  describe "continuation-token paging" do
+    test "session invoices send the token as a header, never as pageOffset", ctx do
+      # KSeF removed pageOffset from this endpoint; sending it is silently
+      # ignored, so a caller asking for page two quietly gets page one again.
+      stub_with(fn conn ->
+        assert Conn.get_req_header(conn, "x-continuation-token") == ["page-2"]
+        refute conn.query_string =~ "pageOffset"
+        assert conn.query_string =~ "pageSize=10"
+
+        Req.Test.json(conn, %{"invoices" => []})
+      end)
+
+      assert {:ok, _invoices} =
+               Sessions.invoices(ctx.config, ctx.session, "20260901-SO-ABC",
+                 page_size: 10,
+                 continuation_token: "page-2"
+               )
+    end
+
+    test "failed-only invoices page the same way", ctx do
+      stub_with(fn conn ->
+        assert conn.request_path =~ "/invoices/failed"
+        assert Conn.get_req_header(conn, "x-continuation-token") == ["page-2"]
+        refute conn.query_string =~ "pageOffset"
+
+        Req.Test.json(conn, %{"invoices" => []})
+      end)
+
+      assert {:ok, _invoices} =
+               Sessions.invoices(ctx.config, ctx.session, "20260901-SO-ABC",
+                 failed_only: true,
+                 continuation_token: "page-2"
+               )
+    end
+
+    test "the session list pages the same way", ctx do
+      stub_with(fn conn ->
+        assert conn.request_path == "/v2/sessions"
+        assert Conn.get_req_header(conn, "x-continuation-token") == ["page-2"]
+        refute conn.query_string =~ "pageOffset"
+
+        Req.Test.json(conn, %{"sessions" => []})
+      end)
+
+      assert {:ok, _body} = Sessions.list(ctx.config, ctx.session, continuation_token: "page-2")
+    end
+
+    test "the first page sends no continuation header", ctx do
+      stub_with(fn conn ->
+        assert Conn.get_req_header(conn, "x-continuation-token") == []
+        Req.Test.json(conn, %{"invoices" => []})
+      end)
+
+      assert {:ok, _invoices} = Sessions.invoices(ctx.config, ctx.session, "20260901-SO-ABC")
+    end
+  end
+
   describe "UPO retrieval" do
     test "fetches an invoice UPO by invoice reference", ctx do
       stub_with(fn conn ->

@@ -505,8 +505,11 @@ defmodule EhKsef.Sessions do
 
   ## Options
 
-    * `:page_size`, `:page_offset` — paging.
     * `:failed_only` — use `GET .../invoices/failed`, which returns only rejections.
+    * `:page_size` — how many to return.
+    * `:continuation_token` — the token from a previous page. This endpoint pages
+      with an opaque token in the `x-continuation-token` header, **not** an offset;
+      a `pageOffset` parameter is silently ignored by KSeF.
 
   ## Examples
 
@@ -533,15 +536,14 @@ defmodule EhKsef.Sessions do
   def invoices(%EhKsef.Config{} = config, %Session{} = session, reference, opts)
       when is_binary(reference) do
     suffix = if Keyword.get(opts, :failed_only, false), do: "/failed", else: ""
-
-    query =
-      EhKsef.Util.compact(%{
-        pageSize: Keyword.get(opts, :page_size),
-        pageOffset: Keyword.get(opts, :page_offset)
-      })
+    query = EhKsef.Util.compact(%{pageSize: Keyword.get(opts, :page_size)})
 
     "/sessions/#{reference}/invoices#{suffix}"
-    |> Request.get(access_token: session.access_token, query: Enum.to_list(query))
+    |> Request.get(
+      access_token: session.access_token,
+      query: Enum.to_list(query),
+      headers: continuation_headers(opts)
+    )
     |> EhKsef.HTTP.request(config)
     |> decode_with(&decode_invoice_list/1)
   end
@@ -666,19 +668,31 @@ defmodule EhKsef.Sessions do
   @spec list(EhKsef.Config.t(), Session.t(), keyword()) ::
           {:ok, map()} | {:error, EhKsef.Error.t()}
   def list(%EhKsef.Config{} = config, %Session{} = session, opts \\ []) do
-    query =
-      EhKsef.Util.compact(%{
-        pageSize: Keyword.get(opts, :page_size),
-        pageOffset: Keyword.get(opts, :page_offset)
-      })
+    query = EhKsef.Util.compact(%{pageSize: Keyword.get(opts, :page_size)})
 
     "/sessions"
-    |> Request.get(access_token: session.access_token, query: Enum.to_list(query))
+    |> Request.get(
+      access_token: session.access_token,
+      query: Enum.to_list(query),
+      headers: continuation_headers(opts)
+    )
     |> EhKsef.HTTP.request(config)
     |> decode_with(&{:ok, &1})
   end
 
   # --- Private --------------------------------------------------------------
+
+  # `GET /sessions`, `GET /sessions/{ref}/invoices` and `.../invoices/failed` page
+  # with an opaque continuation token in a header — KSeF removed `pageOffset` from
+  # all three. Sending an offset is silently ignored, so a caller asking for the
+  # second page quietly receives the first again.
+  @spec continuation_headers(keyword()) :: [{String.t(), String.t()}]
+  defp continuation_headers(opts) do
+    case Keyword.get(opts, :continuation_token) do
+      token when is_binary(token) -> [{"x-continuation-token", token}]
+      _absent -> []
+    end
+  end
 
   @spec check_form_code(EhKsef.Config.t(), term()) :: :ok | {:error, EhKsef.Error.t()}
   defp check_form_code(%EhKsef.Config{environment: environment}, form_code) do
