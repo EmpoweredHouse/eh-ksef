@@ -43,21 +43,21 @@ give `:key_pem` and `:certificate_pem` instead of `:ksef_token`.
 
 ## In a container
 
-The [`Dockerfile`](https://github.com/appunite/ksef/blob/main/Dockerfile) builds a release
+The [`Dockerfile`](https://github.com/EmpoweredHouse/eh-ksef/blob/main/Dockerfile) builds a release
 of this service and nothing else;
 the library itself needs no container. `config/runtime.exs` reads the same environment
 variables the Mix task does, and the release binds to `0.0.0.0` because a container
 that bound to the loopback address would be unreachable.
 
 ```bash
-docker build -t ksef .
+docker build -t eh_ksef .
 
 docker run --rm -p 4000:4000 \
   -e KSEF_ENVIRONMENT=test \
   -e KSEF_NIP=5265877635 \
   -e KSEF_TOKEN=... \
   -e KSEF_SERVER_API_KEY=$(openssl rand -hex 32) \
-  ksef
+  eh_ksef
 ```
 
 | Variable | Meaning |
@@ -79,7 +79,7 @@ docker run --rm -p 4000:4000 \
   -e KSEF_CERT_PEM=/secrets/ksef.crt \
   -e KSEF_NIP=5265877635 \
   -e KSEF_SERVER_API_KEY=... \
-  ksef
+  eh_ksef
 ```
 
 The container runs as an unprivileged user, and its `HEALTHCHECK` polls `/healthz` —
