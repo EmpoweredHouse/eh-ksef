@@ -42,7 +42,7 @@ Requires Elixir 1.15+ and OTP 25+.
 
 - [Getting started](#getting-started) · [Authenticating](#authenticating)
 - [Fetching invoices](#fetching-invoices) · [Sending invoices](#sending-invoices)
-- [KSeF certificates](#ksef-certificates)
+- [Displaying invoices](#displaying-invoices) · [KSeF certificates](#ksef-certificates)
 - [Environments](#environments) · [Configuration](#configuration)
 - [Testing](#testing) · [Observability](#observability)
 - [Swapping implementations](#swapping-implementations)
@@ -299,6 +299,40 @@ when the issue date precedes acceptance.
 
 The QR host differs per environment (`qr-test`, `qr-demo`, `qr`) and is separate from
 the API host. See [Kody QR](https://github.com/CIRFMF/ksef-api/blob/main/kody-qr.md).
+
+## Displaying invoices
+
+This library reads and writes invoice XML; it does not render it for people to look
+at, and that is a deliberate boundary rather than a gap.
+
+The Ministry of Finance never mandated a visual standard for e-invoices — what an
+invoice looks like is up to the software. The closest thing to a reference is the
+ministry's own renderer, [CIRFMF/ksef-pdf-generator](https://github.com/CIRFMF/ksef-pdf-generator)
+(MIT, TypeScript, `pdfmake`): it produces the layout the government portal shows, for
+FA(1), FA(2), FA(3) and UPO. There is no stylesheet or template to lift out of it —
+the layout is written in its TypeScript — so matching the official look means running
+its code.
+
+The practical arrangement is to run it as a sidecar and hand it the XML this library
+fetched. [appunite/ksef-pdf-generator](https://github.com/appunite/ksef-pdf-generator)
+is a fork that wraps it in an HTTP server for exactly that, with `POST /generate/pdf`,
+`POST /generate/html` and `GET /health`, published as a container image. The KSeF
+number and the QR code go in as `X-KSeF-Number` and `X-KSeF-QRCode` headers — and
+`EhKsef.QR` produces that second one:
+
+```elixir
+url = EhKsef.QR.invoice_url(config, seller_nip, issue_date, xml)
+
+Req.post!("http://ksef-pdf:3001/generate/html",
+  body: xml,
+  headers: [{"content-type", "application/xml"}, {"x-ksef-number", ksef_number}, {"x-ksef-qrcode", url}]
+)
+```
+
+Rendering locally instead — XSLT, or hand-written templates — is a road worth knowing
+is already mapped: it was tried, and abandoned, because the output did not match the
+government portal and because tracking the ministry's stylesheets became its own
+maintenance job.
 
 ## KSeF certificates
 
