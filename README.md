@@ -36,7 +36,9 @@ end
 No external binaries are required — no `xmlsec1`, no `openssl` CLI. Signing and
 cryptography use OTP's `:crypto` and `:public_key`.
 
-Requires Elixir 1.15+ and OTP 25+.
+Requires Elixir 1.18+ and OTP 28+. The floor is set by OTP's ASN.1 encoder: before
+OTP 28 it cannot encode `organizationIdentifier` (2.5.4.97), which every company
+certificate needs.
 
 ## Table of contents
 

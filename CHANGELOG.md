@@ -148,6 +148,13 @@ are not yet wrapped.
   their existing leniency and still fall back to the default.
 - Malformed JSON is answered with an RFC 7807 document rather than `Plug.Parsers`' own
   error body, so every 4xx matches what the description promises.
+- **The minimum is now Elixir 1.18 and OTP 28**, raised from Elixir 1.15 / OTP 25.
+  The older versions were advertised but did not work: `public_key` cannot ASN.1-encode
+  `organizationIdentifier` (2.5.4.97) before OTP 28, so `EhKsef.Signer.TestCertificate`
+  raises when sealing a company certificate. `EhKsef.Certificates.CSR` sidesteps this by
+  encoding its DER by hand, which is why certificate *requests* worked and certificates
+  did not. Declaring the real floor is honest; making the older versions work means
+  hand-encoding the certificate DN too, which is worth doing separately.
 - `mix eh_ksef.check_endpoints` takes its endpoint list from `EhKsef.OpenAPI` rather than
   re-parsing the bundled JSON, and so no longer uses the optional `:jason` dependency at
   all. It skips files that mention KSeF paths as data rather than calling them — without

@@ -20,14 +20,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Oldest supported, and the version the `elixir` requirement claims.
-          - elixir: "1.15.8"
-            otp: "25.3"
-          - elixir: "1.16.3"
-            otp: "26.2"
-          - elixir: "1.17.3"
-            otp: "27.2"
-          # Newest: the one the strict checks run against.
+          # OTP 28 is the floor, not a preference: before it, `public_key` cannot
+          # ASN.1-encode `organizationIdentifier` (2.5.4.97), so building a company
+          # certificate raises. See the `:elixir` requirement in mix.exs.
           - elixir: "1.18.4"
             otp: "28.0"
             strict: true

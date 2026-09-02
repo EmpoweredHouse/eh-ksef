@@ -8,7 +8,7 @@ defmodule EhKsef.MixProject do
     [
       app: :eh_ksef,
       version: @version,
-      elixir: "~> 1.15",
+      elixir: "~> 1.18",
       elixirc_paths: elixirc_paths(Mix.env()),
       elixirc_options: [warnings_as_errors: true],
       start_permanent: Mix.env() == :prod,
@@ -64,11 +64,7 @@ defmodule EhKsef.MixProject do
       # Exclusive XML canonicalization (C14N) for XAdES signatures.
       {:xmerl_c14n, "~> 0.2"},
       # Reading `accessToken` JWT claims (never for verification).
-      # Capped below 1.11.11: from that release `jose_json_otp.erl` uses the `dynamic()`
-      # type unconditionally, which does not exist before OTP 27, so jose stops
-      # compiling on the OTP 25 and 26 this library still supports. Lift the cap when
-      # the floor moves to OTP 27.
-      {:jose, ">= 1.11.0 and < 1.11.11"},
+      {:jose, "~> 1.11"},
 
       # --- Data handling --------------------------------------------------
       {:sweet_xml, "~> 0.7"},
