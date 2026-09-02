@@ -23,6 +23,12 @@ if Code.ensure_loaded?(Plug.Conn) do
     is opt-in:
 
         config :eh_ksef, EhKsef.Server, docs: true
+
+    Both supported ways of starting the service build their options from the
+    environment and replace that configuration wholesale, so from `mix eh_ksef.server`
+    or a release the switch is the variable rather than the config file:
+
+        KSEF_SERVER_DOCS=true mix eh_ksef.server
     """
 
     @asset_path "docs/redoc.standalone.js"

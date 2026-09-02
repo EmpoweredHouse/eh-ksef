@@ -178,11 +178,18 @@ float somewhere in the client.
 
 ## Reading the docs in a browser
 
-`GET /docs` renders the description as a reference page. It is off by default:
+`GET /docs` renders the description as a reference page. It is off by default, because
+the page is unauthenticated and lists every route the service has:
 
-```elixir
-config :eh_ksef, EhKsef.Server, docs: true
+```bash
+KSEF_SERVER_DOCS=true mix eh_ksef.server
 ```
+
+`mix eh_ksef.server` and `config/runtime.exs` both build the server options from the
+environment and replace `config :eh_ksef, EhKsef.Server` wholesale, so use the variable
+rather than the config file when starting the service either of those ways. In a
+container, pass `-e KSEF_SERVER_DOCS=true`. When you start `EhKsef.Server.Endpoint`
+yourself, `docs: true` in its options does the same thing.
 
 The renderer is served from the service itself rather than a CDN, so the page works on a
 network with no outbound access and an operator's browser never talks to a third party.

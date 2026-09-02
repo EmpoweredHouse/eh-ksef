@@ -419,6 +419,19 @@ defmodule EhKsef.ServerTest do
       assert ["application/javascript" <> _charset] = Conn.get_resp_header(conn, "content-type")
     end
 
+    test "both ways of starting the service can turn it on" do
+      # `mix eh_ksef.server` and `config/runtime.exs` each build the server options from
+      # scratch and `put_env` them wholesale, so a `docs: true` written in a config file
+      # is discarded. That is not a hypothetical: it made `/docs` unreachable through
+      # either supported entry point until they learned the variable.
+      for path <- ["lib/mix/tasks/eh_ksef.server.ex", "config/runtime.exs"] do
+        source = File.read!(path)
+
+        assert source =~ "KSEF_SERVER_DOCS", "#{path} cannot enable /docs"
+        assert source =~ "docs:", "#{path} does not pass :docs to EhKsef.Server"
+      end
+    end
+
     test "is 404 with a Problem body when not enabled", %{opts: opts} do
       Application.put_env(:eh_ksef, EhKsef.Server, docs: false)
 

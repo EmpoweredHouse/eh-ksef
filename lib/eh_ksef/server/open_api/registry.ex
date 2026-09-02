@@ -172,7 +172,8 @@ defmodule EhKsef.Server.OpenAPI.Registry do
       description:
         "Renders this document as a reference page. The renderer is served from this " <>
           "host rather than a CDN, so it works on a network with no outbound access. " <>
-          "Returns 404 unless `config :eh_ksef, EhKsef.Server, docs: true` is set.",
+          "Off by default: set `KSEF_SERVER_DOCS=true`, or `docs: true` in the " <>
+          "`EhKsef.Server` options, or this returns 404.",
       public?: true,
       parameters: [],
       request_body: nil,
