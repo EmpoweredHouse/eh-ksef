@@ -10,7 +10,7 @@ defmodule EhKsef.StructsTest do
 
   use ExUnit.Case, async: true
 
-  alias EhKsef.Auth.Challenge
+  alias EhKsef.Auth.{Challenge, SessionList}
   alias EhKsef.Certificates.{Certificate, Enrollment, Limits}
   alias EhKsef.Invoices.{Export, Metadata, Page}
 
@@ -24,7 +24,9 @@ defmodule EhKsef.StructsTest do
     PersonGrant
   }
 
+  alias EhKsef.Permissions.Page, as: PermissionsPage
   alias EhKsef.Sending.Status
+  alias EhKsef.Tokens.TokenList
 
   describe "EhKsef.Auth.Challenge" do
     test "falls back to timestampMs when the ISO timestamp is unusable" do
@@ -365,6 +367,81 @@ defmodule EhKsef.StructsTest do
     end
   end
 
+  describe "page wrappers are Enumerable" do
+    # `Enum.slice/2,3` is the one function that consults `Enumerable.slice/1`
+    # rather than `reduce/3`, so a wrong `slice/1` raises where every other
+    # `Enum` function works. An empty page hides it: `Enumerable.List.slice/1`
+    # only refuses non-empty lists. Every wrapper is checked together so a fourth
+    # one cannot be added with a fresh copy of that bug.
+    for module <- [TokenList, SessionList, PermissionsPage] do
+      @module module
+
+      test "#{inspect(module)} slices by index and count" do
+        list = struct!(@module, items: [:a, :b, :c, :d])
+
+        assert Enum.slice(list, 1, 2) == [:b, :c]
+        assert Enum.slice(list, 1..2) == [:b, :c]
+        assert Enum.slice(list, 0, 0) == []
+        assert Enum.slice(list, 9, 2) == []
+        assert Enum.slice(list, -2, 2) == [:c, :d]
+      end
+
+      test "#{inspect(module)} slices an empty page" do
+        assert Enum.slice(struct!(@module, items: []), 0, 2) == []
+      end
+
+      test "#{inspect(module)} supports the rest of Enumerable" do
+        list = struct!(@module, items: [:a, :b, :c])
+
+        assert Enum.count(list) == 3
+        assert Enum.member?(list, :b)
+        refute Enum.member?(list, :z)
+        assert Enum.to_list(list) == [:a, :b, :c]
+        assert Enum.take(list, 2) == [:a, :b]
+        assert Enum.map(list, &Atom.to_string/1) == ["a", "b", "c"]
+        assert Enum.filter(list, &(&1 == :c)) == [:c]
+      end
+    end
+
+    # The wrappers are only ever built by a decoder, so exercise that path too
+    # rather than only hand-built structs. The three decoders differ in arity and
+    # in return shape, so they cannot share the loop above.
+    test "a decoded TokenList slices" do
+      {:ok, page} =
+        TokenList.from_api(%{
+          "tokens" => for(n <- 1..3, do: %{"referenceNumber" => "20260901-TK-#{n}"})
+        })
+
+      assert [token] = Enum.slice(page, 1, 1)
+      assert token.reference_number == "20260901-TK-2"
+    end
+
+    test "a decoded SessionList slices" do
+      page =
+        SessionList.from_api(%{
+          "items" => for(n <- 1..3, do: %{"referenceNumber" => "20260901-AU-#{n}"})
+        })
+
+      assert [session] = Enum.slice(page, 1, 1)
+      assert session.reference_number == "20260901-AU-2"
+    end
+
+    test "a decoded Permissions.Page slices" do
+      {:ok, page} =
+        PermissionsPage.from_api(
+          %{"permissions" => for(id <- ["a", "b", "c"], do: %{"id" => id})},
+          "permissions",
+          &PersonalGrant.from_api/1
+        )
+
+      assert Enum.count(page) == 3
+      assert Enum.map(page, & &1.id) == ["a", "b", "c"]
+      assert Enum.slice(page, 1, 1) == [%PersonalGrant{id: "b"}]
+      assert Enum.member?(page, %PersonalGrant{id: "a"})
+      refute Enum.member?(page, %PersonalGrant{id: "z"})
+    end
+  end
+
   describe "EhKsef.FormCode" do
     test "passes an explicit struct through" do
       form_code = EhKsef.FormCode.new(:fa3)
@@ -618,28 +695,8 @@ defmodule EhKsef.StructsTest do
     end
   end
 
-  describe "EhKsef.Permissions.Page as an Enumerable" do
-    alias EhKsef.Permissions.Page, as: PermissionsPage
-
-    setup do
-      {:ok, page} =
-        PermissionsPage.from_api(
-          %{"permissions" => [%{"id" => "a"}, %{"id" => "b"}], "hasMore" => true},
-          "permissions",
-          &PersonalGrant.from_api/1
-        )
-
-      {:ok, page: page}
-    end
-
-    test "counts, slices and tests membership over its items", %{page: page} do
-      assert Enum.count(page) == 2
-      assert Enum.map(page, & &1.id) == ["a", "b"]
-      assert Enum.slice(page, 1, 1) == [%PersonalGrant{id: "b"}]
-      assert Enum.member?(page, %PersonalGrant{id: "a"})
-      refute Enum.member?(page, %PersonalGrant{id: "z"})
-    end
-
+  describe "EhKsef.Permissions.Page" do
+    # Its `Enumerable` implementation is covered with the other page wrappers above.
     test "reads the array under whichever key KSeF used" do
       # The permissions family names this array three ways; the page does not care.
       for key <- ["permissions", "authorizationGrants", "roles"] do

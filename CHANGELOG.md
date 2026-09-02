@@ -117,6 +117,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `Enum.slice/2,3` over an `EhKsef.Tokens.TokenList` or an `EhKsef.Auth.SessionList` no
+  longer raises `FunctionClauseError`. Both `Enumerable` implementations delegated
+  `slice/1` to `Enumerable.List.slice/1`, which returns `{:error, Enumerable.List}` for
+  a non-empty list — sending the slice to `Enumerable.List.reduce/3` with the wrapper
+  struct, which has no matching clause. Every other `Enum` function was unaffected, as
+  was slicing an empty page.
 - `EhKsef.Invoices.stream_metadata/4` no longer repeats the same request when KSeF
   returns an empty page with `hasMore: true`; the offset never advanced, so the
   identical query ran until the internal 10 000-page guard.

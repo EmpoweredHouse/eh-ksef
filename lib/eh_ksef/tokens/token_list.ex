@@ -74,7 +74,11 @@ defmodule EhKsef.Tokens.TokenList do
   defimpl Enumerable do
     def count(%{items: items}), do: {:ok, length(items)}
     def member?(%{items: items}, value), do: {:ok, Enum.member?(items, value)}
-    def slice(%{items: items}), do: Enumerable.List.slice(items)
+    # `{:error, __MODULE__}` sends `Enum.slice/3` back to `reduce/3` below, which
+    # is correct for one bounded page. Delegating to `Enumerable.List.slice/1`
+    # instead returns `{:error, Enumerable.List}` for any non-empty list, sending
+    # the slice to `Enumerable.List.reduce/3` with this struct, which raises.
+    def slice(_list), do: {:error, __MODULE__}
     def reduce(%{items: items}, acc, fun), do: Enumerable.List.reduce(items, acc, fun)
   end
 end
