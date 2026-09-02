@@ -38,8 +38,8 @@ All notable changes to this project are documented here. The format follows
   `EhKsef.Session.Server` for background token refresh.
 - `EhKsef.Certificates` — the full KSeF certificate lifecycle: limits, enrolment
   data, CSR generation, enrolment, status polling, retrieval and revocation.
-- `EhKsef.Certificates.CSR` and `EhKsef.X509.DER` — PKCS#10 requests carrying
-  attribute OIDs OTP's ASN.1 module cannot encode, verified against OpenSSL.
+- `EhKsef.Certificates.CSR` — PKCS#10 requests carrying attribute OIDs OTP's ASN.1
+  module cannot encode, built on an internal DER encoder and verified against OpenSSL.
 - `EhKsef.Invoices` — metadata search, a lazy `stream_metadata/4` that handles
   paging, truncation and range chunking, single-invoice download, and encrypted
   asynchronous exports with hash verification and decryption.

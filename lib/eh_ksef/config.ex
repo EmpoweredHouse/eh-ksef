@@ -18,7 +18,7 @@ defmodule EhKsef.Config do
 
   ## Swappable implementations
 
-  Each `*_module` option names a module implementing the matching behaviour, so any
+  Each of these options names a module implementing the matching behaviour, so any
   edge can be replaced — in tests, or to integrate an HSM or your own persistence:
 
   | Option | Behaviour | Default |
@@ -74,7 +74,7 @@ defmodule EhKsef.Config do
     receive_timeout: 30_000,
     max_retries: 2,
     retry_delay: 1_000,
-    user_agent: "ksef-ex"
+    user_agent: Schema.default_user_agent()
   ]
 
   @base_urls %{

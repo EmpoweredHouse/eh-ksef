@@ -374,7 +374,7 @@ defmodule EhKsef.Invoice.Builder do
         "DataWytworzeniaFa",
         created_at |> DateTime.truncate(:second) |> DateTime.to_iso8601()
       ),
-      "<SystemInfo>ksef-ex</SystemInfo>",
+      "<SystemInfo>eh_ksef</SystemInfo>",
       "</Naglowek>"
     ]
   end

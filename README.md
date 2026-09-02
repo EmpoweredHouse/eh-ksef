@@ -1,9 +1,9 @@
-# ksef
+# eh_ksef
 
-[![Hex.pm](https://img.shields.io/hexpm/v/ksef.svg)](https://hex.pm/packages/ksef)
-[![Hexdocs](https://img.shields.io/badge/hex-docs-blue.svg)](https://hexdocs.pm/ksef)
-[![CI](https://github.com/appunite/ksef/actions/workflows/ci.yml/badge.svg)](https://github.com/appunite/ksef/actions/workflows/ci.yml)
-[![License](https://img.shields.io/hexpm/l/ksef.svg)](LICENSE)
+[![Hex.pm](https://img.shields.io/hexpm/v/eh_ksef.svg)](https://hex.pm/packages/eh_ksef)
+[![Hexdocs](https://img.shields.io/badge/hex-docs-blue.svg)](https://hexdocs.pm/eh_ksef)
+[![CI](https://github.com/EmpoweredHouse/eh-ksef/actions/workflows/ci.yml/badge.svg)](https://github.com/EmpoweredHouse/eh-ksef/actions/workflows/ci.yml)
+[![License](https://img.shields.io/hexpm/l/eh_ksef.svg)](LICENSE)
 
 An Elixir client for **KSeF** — Poland's *Krajowy System e-Faktur*, the national
 e-invoicing system — speaking version 2 of its API.
@@ -338,7 +338,7 @@ integrators**. Never send real taxpayer data there.
 ## Configuration
 
 `EhKsef.Config.new/1` validates its options and documents them in
-[the API reference](https://hexdocs.pm/ksef/EhKsef.Config.html). The ones you are most
+[the API reference](https://hexdocs.pm/eh_ksef/EhKsef.Config.html). The ones you are most
 likely to reach for:
 
 ```elixir
@@ -442,7 +442,7 @@ It serves **one taxpayer**, keeps the session fresh itself, and returns RFC 7807
 in the same shape KSeF uses. It describes itself at `GET /openapi.json`.
 
 The same service ships as a container — the
-[`Dockerfile`](https://github.com/appunite/ksef/blob/main/Dockerfile) builds a release
+[`Dockerfile`](https://github.com/EmpoweredHouse/eh-ksef/blob/main/Dockerfile) builds a release
 of it, configured entirely from the environment:
 
 ```bash

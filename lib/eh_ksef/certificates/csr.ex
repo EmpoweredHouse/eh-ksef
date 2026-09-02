@@ -8,8 +8,8 @@ defmodule EhKsef.Certificates.CSR do
   OTP's ASN.1 module resolves X.500 attribute value types through a closed table and
   fails on any OID outside it — including `organizationIdentifier` (2.5.4.97), which
   every company-seal enrolment requires. So the subject and the
-  `CertificationRequestInfo` are encoded directly with `EhKsef.X509.DER`, and only the
-  signature and the `SubjectPublicKeyInfo` come from OTP.
+  `CertificationRequestInfo` are encoded directly by an internal DER encoder, and only
+  the signature and the `SubjectPublicKeyInfo` come from OTP.
 
   ## The rule that matters
 

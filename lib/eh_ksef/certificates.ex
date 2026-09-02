@@ -57,7 +57,7 @@ defmodule EhKsef.Certificates do
 
   ## Options
 
-    * `:name` — the certificate's display name in KSeF. Default `"ksef-ex"`.
+    * `:name` — the certificate's display name in KSeF. Default `"eh_ksef"`.
     * `:type` — `:authentication` (default) or `:offline`.
     * `:valid_from` — requested start of validity.
     * `:key`, `:key_type`, `:curve`, `:key_size` — passed to `EhKsef.Certificates.CSR.build/2`.
@@ -156,7 +156,7 @@ defmodule EhKsef.Certificates do
 
   ## Options
 
-    * `:name` — display name in KSeF. Default `"ksef-ex"`.
+    * `:name` — display name in KSeF. Default `"eh_ksef"`.
     * `:type` — `:authentication` (default) or `:offline`.
     * `:valid_from` — requested start of validity, a `DateTime`.
 
@@ -170,7 +170,7 @@ defmodule EhKsef.Certificates do
   def enroll(%EhKsef.Config{} = config, %Session{} = session, csr, opts \\ []) do
     body =
       EhKsef.Util.compact(%{
-        "certificateName" => Keyword.get(opts, :name, "ksef-ex"),
+        "certificateName" => Keyword.get(opts, :name, "eh_ksef"),
         "certificateType" =>
           opts |> Keyword.get(:type, :authentication) |> Certificate.type_param(),
         "csr" => Base.encode64(csr),

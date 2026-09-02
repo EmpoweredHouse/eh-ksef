@@ -126,13 +126,24 @@ defmodule EhKsef.MixProject do
         "guides/server.md"
       ],
       groups_for_extras: [Guides: ~r"guides/"],
+      # Every public module must match a group, or it lands unsorted at the bottom
+      # of the sidebar. `mix eh_ksef.check_endpoints` does not catch that; review does.
       groups_for_modules: [
-        Core: [EhKsef, EhKsef.Config, EhKsef.Error, EhKsef.Limits, EhKsef.Types, EhKsef.Telemetry],
-        Authentication: ~r"^EhKsef\.(Auth|Session|Credential|TokenStore)",
+        Core: [
+          EhKsef,
+          EhKsef.Config,
+          EhKsef.Error,
+          EhKsef.Limits,
+          EhKsef.Types,
+          EhKsef.Telemetry,
+          EhKsef.Nip
+        ],
+        Authentication: ~r"^EhKsef\.(Auth|Session|Credential|Context|TokenStore)",
         Certificates: ~r"^EhKsef\.Certificates",
-        Invoices: ~r"^EhKsef\.(Invoice|Invoices)",
+        Invoices: ~r"^EhKsef\.(Invoice|Invoices|FormCode|QR)",
         "Sending sessions": ~r"^EhKsef\.(Sessions|UPO)",
-        "Crypto & signing": ~r"^EhKsef\.(Crypto|Signer|KeyStore|PKCS12)",
+        Tokens: ~r"^EhKsef\.Tokens",
+        "Crypto & signing": ~r"^EhKsef\.(Crypto|Signer|KeyStore|X509)",
         Transport: ~r"^EhKsef\.(HTTP|RateLimiter)",
         "Headless server": ~r"^EhKsef\.Server"
       ]

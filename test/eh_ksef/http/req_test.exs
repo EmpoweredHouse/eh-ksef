@@ -10,7 +10,7 @@ defmodule EhKsef.HTTP.ReqTest do
         assert conn.method == "GET"
         assert Conn.get_req_header(conn, "authorization") == ["Bearer jwt-abc"]
         assert Conn.get_req_header(conn, "x-error-format") == ["problem-details"]
-        assert Conn.get_req_header(conn, "user-agent") == ["ksef-ex"]
+        assert Conn.get_req_header(conn, "user-agent") == [Config.Schema.default_user_agent()]
 
         Req.Test.json(conn, %{"canRequest" => true})
       end)

@@ -43,7 +43,7 @@ give `:key_pem` and `:certificate_pem` instead of `:ksef_token`.
 
 ## In a container
 
-The [`Dockerfile`](https://github.com/appunite/ksef/blob/main/Dockerfile) builds a release
+The [`Dockerfile`](https://github.com/EmpoweredHouse/eh-ksef/blob/main/Dockerfile) builds a release
 of this service and nothing else;
 the library itself needs no container. `config/runtime.exs` reads the same environment
 variables the Mix task does, and the release binds to `0.0.0.0` because a container

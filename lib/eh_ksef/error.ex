@@ -3,7 +3,7 @@ defmodule EhKsef.Error do
   A single, structured error type for everything this library can fail at.
 
   KSeF reports failures in several different shapes, and a caller should not have
-  to know which one it got. Every `{:error, _}` returned by `KSeF.*` carries a
+  to know which one it got. Every `{:error, _}` returned by `EhKsef.*` carries a
   `%EhKsef.Error{}` normalized from one of:
 
     * **RFC 7807 `application/problem+json`** — requested by sending

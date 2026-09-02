@@ -3,7 +3,7 @@ defmodule EhKsef.DocsTest do
   Enforces the library's documentation and typespec standard mechanically, so it
   cannot rot between releases.
 
-  Every module under `KSeF.*` must carry a `@moduledoc`, and every function it
+  Every module under `EhKsef.*` must carry a `@moduledoc`, and every function it
   exports must carry both a `@doc` and a `@spec`. This is a hard build failure
   rather than a lint warning: for a client library wrapping a foreign API, the
   docs are the product as much as the code is.
@@ -35,7 +35,7 @@ defmodule EhKsef.DocsTest do
 
   # Callbacks of behaviours defined *outside* this library — GenServer, Application,
   # Supervisor — are documented on the behaviour that defines them, and OTP already
-  # specs them. Callbacks of our own `KSeF.*` behaviours are exempt from neither
+  # specs them. Callbacks of our own `EhKsef.*` behaviours are exempt from neither
   # check: those are the public API and must carry their own docs and specs.
   @external_behaviours [Application, GenServer, Supervisor, DynamicSupervisor] ++
                          if(Code.ensure_loaded?(Plug), do: [Plug], else: [])

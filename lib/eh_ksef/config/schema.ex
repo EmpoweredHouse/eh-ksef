@@ -8,6 +8,10 @@ defmodule EhKsef.Config.Schema do
   validating their own configuration.
   """
 
+  # Resolved at compile time so the header carries the library's own version rather
+  # than the host application's. `EhKsef.Config` reuses it, keeping one source.
+  @default_user_agent "eh_ksef/#{Mix.Project.config()[:version]}"
+
   @schema [
     environment: [
       type: {:in, [:test, :demo, :prod]},
@@ -84,10 +88,23 @@ defmodule EhKsef.Config.Schema do
     ],
     user_agent: [
       type: :string,
-      default: "ksef-ex",
+      default: @default_user_agent,
       doc: "Value sent in the `user-agent` header."
     ]
   ]
+
+  @doc """
+  The default `user-agent`, which names this library and its version.
+
+  Exposed so `EhKsef.Config`'s struct default and this schema cannot drift apart.
+
+  ## Examples
+
+      iex> EhKsef.Config.Schema.default_user_agent() =~ ~r"^eh_ksef/\\d+\\.\\d+\\.\\d+"
+      true
+  """
+  @spec default_user_agent() :: String.t()
+  def default_user_agent, do: @default_user_agent
 
   @doc """
   Returns the raw schema, for `NimbleOptions.validate/2` or `NimbleOptions.docs/1`.

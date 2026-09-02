@@ -101,4 +101,5 @@ with the KSeF certificate from then on.
 The CSR is built with a hand-rolled DER encoder rather than `X509.CSR.new/2`. OTP's
 ASN.1 module resolves X.500 attribute types through a closed table and cannot encode
 `organizationIdentifier` (2.5.4.97), which every company-seal enrolment requires. The
-encoder is cross-verified against OpenSSL in the test suite. See `EhKsef.X509.DER`.
+encoder is internal, covers only what PKCS#10 needs, and is cross-verified against
+OpenSSL in the test suite.

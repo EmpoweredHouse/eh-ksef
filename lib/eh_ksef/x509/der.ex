@@ -1,29 +1,30 @@
 defmodule EhKsef.X509.DER do
-  @moduledoc """
-  A minimal DER encoder, sufficient to build a PKCS#10 certificate request by hand.
+  @moduledoc false
 
-  ## Why this exists
-
-  OTP's `:public_key` cannot encode an X.500 attribute whose OID it does not know.
-  Its ASN.1 module (`PKIX1Explicit-2009`) resolves attribute value types through a
-  closed information object set, so anything outside that table fails with an
-  `:asn1` case-clause error — whatever shape the value is given in.
-
-  KSeF certificate enrolment needs exactly such attributes. A company-seal request
-  must carry `organizationIdentifier` (OID 2.5.4.97), and enrolment data may include
-  `uniqueIdentifier` (2.5.4.45). Neither is in OTP's table, so `X509.CSR.new/2`
-  cannot produce the request KSeF requires, and the subject must be encoded directly.
-
-  The certificate data returned by `GET /certificates/enrollments/data` must appear
-  in the CSR **unchanged** — KSeF rejects a request whose DN differs from what it
-  issued — which makes this the difference between working enrolment and none.
-
-  ## Scope
-
-  Only what PKCS#10 needs: definite-length primitives and constructors. No BER, no
-  indefinite lengths, no decoding. It is not a general ASN.1 library, and should not
-  grow into one — anything OTP *can* encode should go through OTP.
-  """
+  # A minimal DER encoder, sufficient to build a PKCS#10 certificate request by
+  # hand. Internal plumbing for `EhKsef.Certificates.CSR`, deliberately hidden: it
+  # is not a general ASN.1 library and callers should not build against it.
+  #
+  # ## Why this exists
+  #
+  # OTP's `:public_key` cannot encode an X.500 attribute whose OID it does not know.
+  # Its ASN.1 module (`PKIX1Explicit-2009`) resolves attribute value types through a
+  # closed information object set, so anything outside that table fails with an
+  # `:asn1` case-clause error — whatever shape the value is given in.
+  #
+  # KSeF certificate enrolment needs exactly such attributes. A company-seal request
+  # must carry `organizationIdentifier` (OID 2.5.4.97), and enrolment data may include
+  # `uniqueIdentifier` (2.5.4.45). Neither is in OTP's table, so `X509.CSR.new/2`
+  # cannot produce the request KSeF requires, and the subject must be encoded directly.
+  #
+  # The certificate data returned by `GET /certificates/enrollments/data` must appear
+  # in the CSR **unchanged** — KSeF rejects a request whose DN differs from what it
+  # issued — which makes this the difference between working enrolment and none.
+  #
+  # ## Scope
+  #
+  # Only what PKCS#10 needs: definite-length primitives and constructors. No BER, no
+  # indefinite lengths, no decoding. Anything OTP *can* encode should go through OTP.
 
   @typedoc """
   Which ASN.1 string type to encode a directory-string value as.
