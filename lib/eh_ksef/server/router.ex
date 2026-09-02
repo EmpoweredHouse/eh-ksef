@@ -87,7 +87,7 @@ if Code.ensure_loaded?(Plug.Router) do
       with_session(conn, fn _config, session ->
         {:ok,
          %{
-           context: session.context && Map.from_struct(session.context),
+           context: session.context,
            access_token_valid_until: session.access_token_valid_until,
            reference_number: session.reference_number
          }}
@@ -99,15 +99,15 @@ if Code.ensure_loaded?(Plug.Router) do
         with {:ok, filters} <- EhKsef.Server.Params.query_filters(conn.body_params),
              {:ok, page} <-
                EhKsef.Invoices.query_metadata(config, session, filters,
-                 page_offset: integer_param(conn.body_params, "pageOffset", 0),
-                 page_size: integer_param(conn.body_params, "pageSize", 100)
+                 page_offset: integer_param(conn.body_params, "page_offset", 0),
+                 page_size: integer_param(conn.body_params, "page_size", 100)
                ) do
           {:ok,
            %{
-             invoices: Enum.map(page.invoices, &Map.from_struct/1),
-             hasMore: page.has_more?,
-             isTruncated: page.truncated?,
-             permanentStorageHwmDate: page.permanent_storage_hwm_date
+             invoices: page.invoices,
+             has_more: page.has_more?,
+             truncated: page.truncated?,
+             permanent_storage_hwm_date: page.permanent_storage_hwm_date
            }}
         end
       end)
@@ -115,9 +115,7 @@ if Code.ensure_loaded?(Plug.Router) do
 
     get "/v1/invoices/exports/:reference" do
       with_session(conn, fn config, session ->
-        with {:ok, export} <- EhKsef.Invoices.export_status(config, session, reference) do
-          {:ok, Map.from_struct(export)}
-        end
+        EhKsef.Invoices.export_status(config, session, reference)
       end)
     end
 
@@ -129,11 +127,8 @@ if Code.ensure_loaded?(Plug.Router) do
           # store it. Returning it is the whole point of the endpoint.
           {:ok,
            %{
-             referenceNumber: export.reference_number,
-             encryption: %{
-               key: Base.encode64(export.encryption.key),
-               iv: Base.encode64(export.encryption.iv)
-             }
+             reference_number: export.reference_number,
+             encryption: export.encryption
            }}
         end
       end)
@@ -163,7 +158,7 @@ if Code.ensure_loaded?(Plug.Router) do
           {:ok,
            %{
              certificates: Enum.map(certificates, &certificate_json/1),
-             hasMore: has_more?
+             has_more: has_more?
            }}
         end
       end)
@@ -171,9 +166,7 @@ if Code.ensure_loaded?(Plug.Router) do
 
     get "/v1/certificates/limits" do
       with_session(conn, fn config, session ->
-        with {:ok, limits} <- EhKsef.Certificates.limits(config, session) do
-          {:ok, Map.from_struct(limits)}
-        end
+        EhKsef.Certificates.limits(config, session)
       end)
     end
 
@@ -268,7 +261,7 @@ if Code.ensure_loaded?(Plug.Router) do
     defp send_json(conn, status, payload) do
       conn
       |> Plug.Conn.put_resp_content_type("application/json")
-      |> Plug.Conn.send_resp(status, Jason.encode!(payload))
+      |> Plug.Conn.send_resp(status, Jason.encode!(EhKsef.Server.JSON.normalize(payload)))
     end
 
     # Errors are rendered as RFC 7807, the format KSeF itself uses, so a client
@@ -284,7 +277,7 @@ if Code.ensure_loaded?(Plug.Router) do
           status: status,
           detail: error.message,
           code: error.code,
-          traceId: error.trace_id,
+          trace_id: error.trace_id,
           errors: Enum.map(error.details, &Map.take(&1, [:code, :description]))
         })
       )
