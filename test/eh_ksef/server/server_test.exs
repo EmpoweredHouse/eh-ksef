@@ -5,10 +5,9 @@ defmodule EhKsef.ServerTest do
   import Plug.Test
 
   doctest EhKsef.Server
-  doctest EhKsef.Server.OpenAPI
   doctest EhKsef.Server.Params
 
-  alias EhKsef.Server.{OpenAPI, Params, Router}
+  alias EhKsef.Server.{Params, Router}
 
   @api_key "test-api-key"
 
@@ -391,6 +390,60 @@ defmodule EhKsef.ServerTest do
 
   defp assert_snake_case(_value, _path), do: :ok
 
+  describe "API reference" do
+    setup do
+      Application.put_env(:eh_ksef, EhKsef.Server, docs: true)
+      on_exit(fn -> Application.delete_env(:eh_ksef, EhKsef.Server) end)
+    end
+
+    test "is served unauthenticated, and loads nothing from a third party", %{opts: opts} do
+      conn = call(conn(:get, "/docs"), opts)
+
+      assert conn.status == 200
+      assert ["text/html" <> _charset] = Conn.get_resp_header(conn, "content-type")
+
+      # The whole reason the renderer is vendored: an operator's browser must not have
+      # to reach a CDN, and the policy has to actually say so.
+      assert [csp] = Conn.get_resp_header(conn, "content-security-policy")
+      assert csp =~ "script-src 'self'"
+      refute csp =~ "http"
+
+      refute conn.resp_body =~ "https://"
+      assert conn.resp_body =~ ~s(spec-url="/openapi.json")
+    end
+
+    test "serves the renderer from this host", %{opts: opts} do
+      conn = call(conn(:get, "/docs/redoc.standalone.js"), opts)
+
+      assert conn.status == 200
+      assert ["application/javascript" <> _charset] = Conn.get_resp_header(conn, "content-type")
+    end
+
+    test "both ways of starting the service can turn it on" do
+      # `mix eh_ksef.server` and `config/runtime.exs` each build the server options from
+      # scratch and `put_env` them wholesale, so a `docs: true` written in a config file
+      # is discarded. That is not a hypothetical: it made `/docs` unreachable through
+      # either supported entry point until they learned the variable.
+      for path <- ["lib/mix/tasks/eh_ksef.server.ex", "config/runtime.exs"] do
+        source = File.read!(path)
+
+        assert source =~ "KSEF_SERVER_DOCS", "#{path} cannot enable /docs"
+        assert source =~ "docs:", "#{path} does not pass :docs to EhKsef.Server"
+      end
+    end
+
+    test "is 404 with a Problem body when not enabled", %{opts: opts} do
+      Application.put_env(:eh_ksef, EhKsef.Server, docs: false)
+
+      conn = call(conn(:get, "/docs"), opts)
+
+      assert conn.status == 404
+      assert ["application/problem+json" <> _charset] = Conn.get_resp_header(conn, "content-type")
+      assert %{"title" => "not_found", "detail" => detail} = Jason.decode!(conn.resp_body)
+      assert detail =~ "docs: true"
+    end
+  end
+
   describe "OpenAPI description" do
     test "is served unauthenticated and describes this service", %{opts: opts} do
       conn = call(conn(:get, "/openapi.json"), opts)
@@ -401,23 +454,24 @@ defmodule EhKsef.ServerTest do
       assert spec["info"]["version"] == EhKsef.version()
     end
 
-    test "documents every route the router serves" do
-      # The description is hand-maintained, so this is what keeps it honest.
-      # Plug.Router exposes no route introspection, so the routes are read from
-      # the source — crude, but impossible to forget to update.
-      router_paths =
-        "lib/eh_ksef/server/router.ex"
-        |> File.read!()
-        |> then(&Regex.scan(~r/^\s*(?:get|post|put|delete)\s+"([^"]+)"/m, &1))
-        |> Enum.map(fn [_all, path] -> to_openapi_path(path) end)
-        |> MapSet.new()
+    test "carries the schemas a client generator needs", %{opts: opts} do
+      # Without these the document is a list of paths, and a generator emits methods
+      # that take and return nothing. The route-versus-document drift check lives in
+      # `EhKsef.Server.OpenAPITest`, which compares both directions.
+      conn = call(conn(:get, "/openapi.json"), opts)
+      spec = Jason.decode!(conn.resp_body)
 
-      documented = MapSet.new(OpenAPI.documented_paths())
+      assert %{"Problem" => _problem, "InvoicePage" => _page} = spec["components"]["schemas"]
 
-      assert MapSet.size(router_paths) > 5, "no routes were found in the router source"
-
-      assert MapSet.subset?(router_paths, documented),
-             "undocumented routes: #{inspect(MapSet.difference(router_paths, documented))}"
+      assert get_in(spec, [
+               "paths",
+               "/v1/invoices/query",
+               "post",
+               "requestBody",
+               "content",
+               "application/json",
+               "schema"
+             ]) == %{"$ref" => "#/components/schemas/InvoiceQueryRequest"}
     end
   end
 
@@ -508,15 +562,5 @@ defmodule EhKsef.ServerTest do
 
       assert message =~ ":nip"
     end
-  end
-
-  # Plug spells a path parameter `:ksef_number`; OpenAPI spells it `{ksef_number}`.
-  defp to_openapi_path(path) do
-    path
-    |> String.split("/")
-    |> Enum.map_join("/", fn
-      ":" <> name -> "{#{name}}"
-      segment -> segment
-    end)
   end
 end

@@ -37,6 +37,38 @@ defmodule EhKsef.Server.Params do
   @date_type_names ~w(issue invoicing permanent_storage)
 
   @doc """
+  Every `subject_type` value this service accepts, in both spellings.
+
+  `EhKsef.Server.OpenAPI.Schemas` publishes these as the enum in the request schema, so
+  the documented contract cannot promise less than the service accepts. The snake_case
+  form is this service's own; KSeF's spelling is accepted alongside it.
+
+  ## Examples
+
+      iex> "subject2" in EhKsef.Server.Params.subject_types()
+      true
+
+      iex> "Subject2" in EhKsef.Server.Params.subject_types()
+      true
+  """
+  @spec subject_types() :: [String.t()]
+  def subject_types, do: Map.keys(@subject_types)
+
+  @doc """
+  Every `date_range.date_type` value this service accepts, in both spellings.
+
+  ## Examples
+
+      iex> "permanent_storage" in EhKsef.Server.Params.date_types()
+      true
+
+      iex> "PermanentStorage" in EhKsef.Server.Params.date_types()
+      true
+  """
+  @spec date_types() :: [String.t()]
+  def date_types, do: Map.keys(@date_types)
+
+  @doc """
   Builds `EhKsef.Invoices.Query` filters from a JSON body.
 
   Expects:

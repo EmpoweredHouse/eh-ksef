@@ -1,0 +1,1608 @@
+{
+  "components": {
+    "responses": {
+      "forbidden": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "The KSeF session lacks the permission this call needs"
+      },
+      "misconfigured": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "The service is misconfigured and has no API key"
+      },
+      "not_found": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "No such route, or KSeF has no such resource"
+      },
+      "rate_limited": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "KSeF's rate limit was reached"
+      },
+      "session_unavailable": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "The service holds no usable KSeF session"
+      },
+      "timeout": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "KSeF did not answer in time"
+      },
+      "unauthorized": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "The API key is missing or wrong, or KSeF rejected the session"
+      },
+      "upstream": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "KSeF returned an error this service does not translate further"
+      },
+      "validation": {
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            }
+          }
+        },
+        "description": "The request body or parameters are not valid"
+      }
+    },
+    "schemas": {
+      "Allowance": {
+        "properties": {
+          "limit": {
+            "type": "integer"
+          },
+          "remaining": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "remaining",
+          "limit"
+        ],
+        "type": "object"
+      },
+      "Certificate": {
+        "description": "Metadata only. The certificate material itself comes from `EhKsef.Certificates.retrieve/3`, not from this listing.",
+        "properties": {
+          "common_name": {
+            "description": "The certificate's CN.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_use_date": {
+            "description": "When it was last used.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The name given when the certificate was requested.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "request_date": {
+            "description": "When it was requested.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "serial_number": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "blocked",
+              "revoked",
+              "expired",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject_identifier": {
+            "description": "Who the certificate is for.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubjectIdentifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": {
+            "description": "`offline` certificates sign invoices issued without KSeF.",
+            "enum": [
+              "authentication",
+              "offline",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "valid_from": {
+            "description": "Start of validity.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "valid_to": {
+            "description": "End of validity.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "serial_number"
+        ],
+        "type": "object"
+      },
+      "CertificateLimits": {
+        "properties": {
+          "can_request": {
+            "description": "KSeF's own verdict. Prefer it to comparing the numbers yourself — other conditions feed into it.",
+            "type": "boolean"
+          },
+          "certificate": {
+            "$ref": "#/components/schemas/Allowance"
+          },
+          "enrollment": {
+            "$ref": "#/components/schemas/Allowance"
+          }
+        },
+        "required": [
+          "can_request",
+          "enrollment",
+          "certificate"
+        ],
+        "type": "object"
+      },
+      "CertificateList": {
+        "properties": {
+          "certificates": {
+            "items": {
+              "$ref": "#/components/schemas/Certificate"
+            },
+            "type": "array"
+          },
+          "has_more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "certificates",
+          "has_more"
+        ],
+        "type": "object"
+      },
+      "Context": {
+        "properties": {
+          "type": {
+            "enum": [
+              "nip",
+              "internal_id",
+              "nip_vat_ue",
+              "peppol_id"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "examples": [
+              "5265877635"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "value"
+        ],
+        "type": "object"
+      },
+      "DateRange": {
+        "description": "KSeF rejects a range wider than roughly three months; see `EhKsef.Limits`.",
+        "properties": {
+          "date_type": {
+            "default": "PermanentStorage",
+            "description": "Which date to filter on. `PermanentStorage` is the only one that moves monotonically forward, and the only safe choice for incremental sync.",
+            "enum": [
+              "Invoicing",
+              "Issue",
+              "PermanentStorage",
+              "invoicing",
+              "issue",
+              "permanent_storage"
+            ],
+            "type": "string"
+          },
+          "from": {
+            "description": "Start of the range, inclusive.",
+            "examples": [
+              "2026-08-01T00:00:00Z"
+            ],
+            "format": "date-time",
+            "type": "string"
+          },
+          "to": {
+            "description": "End of the range. Omit for an open-ended search.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from"
+        ],
+        "type": "object"
+      },
+      "Encryption": {
+        "properties": {
+          "iv": {
+            "description": "AES initialisation vector, Base64.",
+            "type": "string"
+          },
+          "key": {
+            "description": "AES-256 key, Base64-encoded.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "iv"
+        ],
+        "type": "object"
+      },
+      "ExportPart": {
+        "properties": {
+          "encrypted_hash": {
+            "description": "SHA-256 of the encrypted part.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "encrypted_size": {
+            "description": "Size as downloaded.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "description": "When the URL stops working.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hash": {
+            "description": "SHA-256 of the decrypted part, Base64-encoded.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "method": {
+            "examples": [
+              "GET"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The part's file name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ordinal": {
+            "description": "Reassemble parts in this order.",
+            "type": "integer"
+          },
+          "size": {
+            "description": "Decrypted size in bytes.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "A presigned URL on KSeF's storage host, not on this service.",
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ordinal",
+          "method",
+          "url"
+        ],
+        "type": "object"
+      },
+      "ExportStarted": {
+        "description": "KSeF does not store the encryption key, so it is returned here and nowhere else. Without it the export package cannot be decrypted.",
+        "properties": {
+          "encryption": {
+            "$ref": "#/components/schemas/Encryption"
+          },
+          "reference_number": {
+            "examples": [
+              "20260901-EX-ABC"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference_number",
+          "encryption"
+        ],
+        "type": "object"
+      },
+      "ExportStatus": {
+        "properties": {
+          "completed_at": {
+            "description": "When the package became ready.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "description": "After this the parts are gone.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "invoice_count": {
+            "description": "How many invoices the package holds.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "last_invoicing_date": {
+            "description": "Latest invoicing date.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_issue_date": {
+            "description": "Latest issue date included.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_permanent_storage_date": {
+            "description": "Latest permanent-storage date.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parts": {
+            "description": "Empty until the export completes.",
+            "items": {
+              "$ref": "#/components/schemas/ExportPart"
+            },
+            "type": "array"
+          },
+          "permanent_storage_hwm_date": {
+            "description": "Resume an incremental export here.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference_number": {
+            "type": "string"
+          },
+          "size": {
+            "description": "Total size in bytes.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "status_code": {
+            "description": "KSeF's own progress code.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "status_description": {
+            "description": "KSeF's description of that code.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "truncated": {
+            "description": "KSeF capped the export.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "reference_number",
+          "parts",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "FormCode": {
+        "properties": {
+          "schema_version": {
+            "examples": [
+              "1-0E"
+            ],
+            "type": "string"
+          },
+          "system_code": {
+            "examples": [
+              "FA (3)"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "examples": [
+              "FA"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Health": {
+        "description": "Answers even while KSeF is unreachable: it measures this service.",
+        "properties": {
+          "status": {
+            "enum": [
+              "ok"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "examples": [
+              "0.1.0"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "version"
+        ],
+        "type": "object"
+      },
+      "InvoiceMetadata": {
+        "properties": {
+          "acquisition_date": {
+            "description": "When it became visible.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "buyer": {
+            "description": "The buying party.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Party"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "currency": {
+            "description": "ISO 4217 code.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "form_code": {
+            "description": "The schema the invoice was issued under.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FormCode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gross_amount": {
+            "description": "The gross total. A decimal string, never a float, so it cannot round.",
+            "examples": [
+              "1234.56"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "has_attachment": {
+            "type": "boolean"
+          },
+          "hash_of_corrected_invoice": {
+            "description": "Set on a correction.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "invoice_hash": {
+            "description": "SHA-256 of the invoice XML, Base64-encoded.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "invoice_number": {
+            "description": "The number printed on the document.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "invoice_type": {
+            "description": "Document type, e.g. `vat`, `correction`, `advance`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "invoicing_date": {
+            "description": "When KSeF accepted it.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "invoicing_mode": {
+            "description": "Whether the invoice was issued online or in offline mode.",
+            "enum": [
+              "online",
+              "offline",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "issue_date": {
+            "description": "The date printed on the invoice.",
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ksef_number": {
+            "examples": [
+              "5265877635-20260901-01ABCDEF1234-7A"
+            ],
+            "type": "string"
+          },
+          "net_amount": {
+            "description": "The net total. A decimal string, never a float, so it cannot round.",
+            "examples": [
+              "1234.56"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "permanent_storage_date": {
+            "description": "The incremental-sync cursor.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "self_invoicing": {
+            "type": "boolean"
+          },
+          "seller": {
+            "description": "The selling party.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Party"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vat_amount": {
+            "description": "The VAT total. A decimal string, never a float, so it cannot round.",
+            "examples": [
+              "1234.56"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ksef_number"
+        ],
+        "type": "object"
+      },
+      "InvoicePage": {
+        "properties": {
+          "has_more": {
+            "description": "Whether a further page exists at the next offset.",
+            "type": "boolean"
+          },
+          "invoices": {
+            "items": {
+              "$ref": "#/components/schemas/InvoiceMetadata"
+            },
+            "type": "array"
+          },
+          "permanent_storage_hwm_date": {
+            "description": "The high-water mark to resume an incremental sync from.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "truncated": {
+            "description": "KSeF capped the result set. Narrow the range rather than paging further.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "invoices",
+          "has_more",
+          "truncated"
+        ],
+        "type": "object"
+      },
+      "InvoiceQueryRequest": {
+        "description": "Invoice search filters. Field names are this service's own, in snake_case; enum values are accepted in KSeF's spelling too, because a client that copied one out of the Ministry's documentation is not making a mistake.",
+        "properties": {
+          "currency_codes": {
+            "description": "ISO 4217 codes.",
+            "examples": [
+              [
+                "PLN",
+                "EUR"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "date_range": {
+            "$ref": "#/components/schemas/DateRange"
+          },
+          "invoice_number": {
+            "description": "Exact invoice number.",
+            "type": "string"
+          },
+          "ksef_number": {
+            "description": "Exact KSeF number.",
+            "type": "string"
+          },
+          "page_offset": {
+            "default": 0,
+            "description": "Zero-based page offset. A value that is not a number falls back to the default.",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "page_size": {
+            "default": 100,
+            "description": "Results per page. A value that is not a number falls back to the default.",
+            "type": [
+              "integer",
+              "string"
+            ]
+          },
+          "seller_nip": {
+            "description": "Filter by the seller's NIP.",
+            "type": "string"
+          },
+          "subject_type": {
+            "description": "How the authenticated context relates to the invoices. `subject1` is sales, `subject2` is purchases. KSeF's own spelling is accepted too.",
+            "enum": [
+              "Subject1",
+              "Subject2",
+              "Subject3",
+              "SubjectAuthorized",
+              "subject1",
+              "subject2",
+              "subject3",
+              "subject_authorized"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject_type",
+          "date_range"
+        ],
+        "type": "object"
+      },
+      "Party": {
+        "properties": {
+          "identifier": {
+            "description": "The identifier value.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "identifier_type": {
+            "description": "How the party is identified, e.g. `nip`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The party's name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "Problem": {
+        "description": "An RFC 7807 Problem Details document.",
+        "properties": {
+          "code": {
+            "description": "KSeF's own numeric error code, when it supplied one.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "detail": {
+            "description": "A human-readable explanation.",
+            "type": "string"
+          },
+          "errors": {
+            "description": "Per-field failures, when the error carries them.",
+            "items": {
+              "$ref": "#/components/schemas/ProblemError"
+            },
+            "type": "array"
+          },
+          "status": {
+            "examples": [
+              400
+            ],
+            "type": "integer"
+          },
+          "title": {
+            "description": "The error kind, e.g. `validation`, `unauthorized`, `not_found`.",
+            "examples": [
+              "validation"
+            ],
+            "type": "string"
+          },
+          "trace_id": {
+            "description": "KSeF's trace identifier, for support requests.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "status",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "ProblemError": {
+        "properties": {
+          "code": {
+            "description": "KSeF's numeric code for this individual failure.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "description": {
+            "description": "What failed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "SessionStatus": {
+        "description": "The KSeF session this instance currently holds.",
+        "properties": {
+          "access_token_valid_until": {
+            "description": "When the current access token expires.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "context": {
+            "description": "The taxpayer this instance acts for.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Context"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reference_number": {
+            "description": "The authentication reference number.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "SubjectIdentifier": {
+        "properties": {
+          "type": {
+            "enum": [
+              "nip",
+              "pesel",
+              "fingerprint"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "value"
+        ],
+        "type": "object"
+      },
+      "SubmissionResult": {
+        "description": "Without `wait=true` only the reference numbers and `status: \"pending\"` are returned and the caller polls; with it, the remaining fields are filled in.",
+        "properties": {
+          "errors": {
+            "description": "Why KSeF rejected the invoice, when it did.",
+            "items": {
+              "$ref": "#/components/schemas/ProblemError"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "invoice_reference_number": {
+            "examples": [
+              "20260901-EI-ABC"
+            ],
+            "type": "string"
+          },
+          "ksef_number": {
+            "description": "Present once KSeF has accepted the invoice.",
+            "examples": [
+              "5265877635-20260901-01ABCDEF1234-7A"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session_reference_number": {
+            "examples": [
+              "20260901-SE-ABC"
+            ],
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "accepted",
+              "rejected"
+            ],
+            "type": "string"
+          },
+          "upo": {
+            "description": "The legal proof of issue, once available.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Upo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "session_reference_number",
+          "invoice_reference_number",
+          "status"
+        ],
+        "type": "object"
+      },
+      "Upo": {
+        "description": "Urzędowe Poświadczenie Odbioru — the official confirmation of receipt.",
+        "properties": {
+          "reference_number": {
+            "type": "string"
+          },
+          "xml": {
+            "description": "The signed UPO document. This is the evidence; keep it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference_number",
+          "xml"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "A JSON front end to the KSeF API v2, for systems not written in Elixir. Acts on behalf of the single taxpayer this instance is configured for.",
+    "title": "KSeF headless service",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/docs": {
+      "get": {
+        "description": "Renders this document as a reference page. The renderer is served from this host rather than a CDN, so it works on a network with no outbound access. Off by default: set `KSEF_SERVER_DOCS=true`, or `docs: true` in the `EhKsef.Server` options, or this returns 404.",
+        "operationId": "docs",
+        "responses": {
+          "200": {
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The reference page"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          }
+        },
+        "security": [],
+        "summary": "Browsable API reference"
+      }
+    },
+    "/docs/redoc.standalone.js": {
+      "get": {
+        "description": "Served from this host so `/docs` needs no outbound network access. Documented because it is a route, not because a client should call it directly.",
+        "operationId": "docsAsset",
+        "responses": {
+          "200": {
+            "content": {
+              "application/javascript": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The renderer bundle"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          }
+        },
+        "security": [],
+        "summary": "The vendored reference renderer"
+      }
+    },
+    "/healthz": {
+      "get": {
+        "description": "Answers even while KSeF itself is unreachable, so it measures this service rather than the Ministry's.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Service status"
+          }
+        },
+        "security": [],
+        "summary": "Liveness check"
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "description": "Unauthenticated, because the service's own contract is not a secret and a client needs it to generate stubs.",
+        "operationId": "openapi",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The OpenAPI description of this service"
+          }
+        },
+        "security": [],
+        "summary": "This document"
+      }
+    },
+    "/v1/certificates": {
+      "get": {
+        "description": "Metadata only. The certificate material itself is fetched separately, so a listing never carries private key material or DER bytes.",
+        "operationId": "listCertificates",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CertificateList"
+                }
+              }
+            },
+            "description": "Certificate metadata"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/misconfigured"
+          },
+          "502": {
+            "$ref": "#/components/responses/upstream"
+          },
+          "503": {
+            "$ref": "#/components/responses/session_unavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/timeout"
+          }
+        },
+        "summary": "List KSeF certificates"
+      }
+    },
+    "/v1/certificates/limits": {
+      "get": {
+        "description": "How many certificate requests and certificates remain. Check `canRequest` rather than comparing the numbers yourself — other conditions feed into it.",
+        "operationId": "certificateLimits",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CertificateLimits"
+                }
+              }
+            },
+            "description": "Remaining requests and certificates"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/misconfigured"
+          },
+          "502": {
+            "$ref": "#/components/responses/upstream"
+          },
+          "503": {
+            "$ref": "#/components/responses/session_unavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/timeout"
+          }
+        },
+        "summary": "Certificate allowances"
+      }
+    },
+    "/v1/invoices": {
+      "post": {
+        "description": "Opens a session, sends the invoice and closes the session, so a REST client does not have to orchestrate any of that. The session is always closed: the UPO, the legal proof of issue, is only generated on close.\n\nWith `wait=true` this blocks until KSeF finishes validating, which can take minutes; without it the reference numbers come back immediately with `status: \"pending\"` and the caller polls.",
+        "operationId": "sendInvoice",
+        "parameters": [
+          {
+            "description": "Block until KSeF has validated the invoice, and return the KSeF number and UPO. Can take minutes.",
+            "in": "query",
+            "name": "wait",
+            "required": false,
+            "schema": {
+              "enum": [
+                "true",
+                "false",
+                "1",
+                "0"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The invoice schema to send under.",
+            "in": "query",
+            "name": "form_code",
+            "required": false,
+            "schema": {
+              "default": "FA(3)",
+              "enum": [
+                "FA(3)",
+                "FA(2)",
+                "fa2",
+                "FA_RR"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/xml": {
+              "example": "<Faktura xmlns=\"...\"><P_2>FV/2026/09/001</P_2></Faktura>",
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "The invoice XML.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmissionResult"
+                }
+              }
+            },
+            "description": "The submission outcome"
+          },
+          "400": {
+            "$ref": "#/components/responses/validation"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/misconfigured"
+          },
+          "502": {
+            "$ref": "#/components/responses/upstream"
+          },
+          "503": {
+            "$ref": "#/components/responses/session_unavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/timeout"
+          }
+        },
+        "summary": "Issue one invoice"
+      }
+    },
+    "/v1/invoices/exports": {
+      "post": {
+        "description": "Exports run asynchronously; poll `/v1/invoices/exports/{reference}` for the part URLs. The AES key is returned here and nowhere else, because KSeF does not store it — without it the package cannot be decrypted.",
+        "operationId": "startExport",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "date_range": {
+                  "date_type": "issue",
+                  "from": "2026-08-01T00:00:00Z"
+                },
+                "subject_type": "subject1"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceQueryRequest"
+              }
+            }
+          },
+          "description": "The same filters `/v1/invoices/query` takes.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportStarted"
+                }
+              }
+            },
+            "description": "The export reference and its encryption key"
+          },
+          "400": {
+            "$ref": "#/components/responses/validation"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/misconfigured"
+          },
+          "502": {
+            "$ref": "#/components/responses/upstream"
+          },
+          "503": {
+            "$ref": "#/components/responses/session_unavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/timeout"
+          }
+        },
+        "summary": "Start an invoice export"
+      }
+    },
+    "/v1/invoices/exports/{reference}": {
+      "get": {
+        "description": "`parts` is empty until the export completes. The part URLs are presigned and point at KSeF's storage host, not at this service, and they expire.",
+        "operationId": "exportStatus",
+        "parameters": [
+          {
+            "description": "The reference number returned when the export was started.",
+            "in": "path",
+            "name": "reference",
+            "required": true,
+            "schema": {
+              "examples": [
+                "20260901-EX-ABC"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportStatus"
+                }
+              }
+            },
+            "description": "Progress and, when ready, the part URLs"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/misconfigured"
+          },
+          "502": {
+            "$ref": "#/components/responses/upstream"
+          },
+          "503": {
+            "$ref": "#/components/responses/session_unavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/timeout"
+          }
+        },
+        "summary": "Export status"
+      }
+    },
+    "/v1/invoices/query": {
+      "post": {
+        "description": "Field names are this service's own, in snake_case. Enum values are accepted in KSeF's spelling too. Paging is read from the same body.\n\nFor incremental sync use `dateType: \"PermanentStorage\"` and resume from `permanent_storage_hwm_date`: it is the only date that moves monotonically forward, so a sync keyed on the others silently misses invoices that arrive late.",
+        "operationId": "queryInvoices",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "example": {
+                "date_range": {
+                  "date_type": "permanent_storage",
+                  "from": "2026-08-01T00:00:00Z"
+                },
+                "page_size": 100,
+                "subject_type": "subject2"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceQueryRequest"
+              }
+            }
+          },
+          "description": "The search filters and paging.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoicePage"
+                }
+              }
+            },
+            "description": "A page of invoice metadata"
+          },
+          "400": {
+            "$ref": "#/components/responses/validation"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/misconfigured"
+          },
+          "502": {
+            "$ref": "#/components/responses/upstream"
+          },
+          "503": {
+            "$ref": "#/components/responses/session_unavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/timeout"
+          }
+        },
+        "summary": "Search invoice metadata"
+      }
+    },
+    "/v1/invoices/{ksef_number}": {
+      "get": {
+        "description": "Returns the invoice XML exactly as KSeF stores it, unmodified.",
+        "operationId": "getInvoice",
+        "parameters": [
+          {
+            "description": "The invoice's KSeF number.",
+            "in": "path",
+            "name": "ksef_number",
+            "required": true,
+            "schema": {
+              "examples": [
+                "5265877635-20260901-01ABCDEF1234-7A"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The invoice XML"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/misconfigured"
+          },
+          "502": {
+            "$ref": "#/components/responses/upstream"
+          },
+          "503": {
+            "$ref": "#/components/responses/session_unavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/timeout"
+          }
+        },
+        "summary": "Download one invoice"
+      }
+    },
+    "/v1/status": {
+      "get": {
+        "description": "The taxpayer this instance acts for, and when its access token expires. The session is refreshed in the background; this reports it, it does not drive it.",
+        "operationId": "status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionStatus"
+                }
+              }
+            },
+            "description": "Session context and expiry"
+          },
+          "401": {
+            "$ref": "#/components/responses/unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/not_found"
+          },
+          "429": {
+            "$ref": "#/components/responses/rate_limited"
+          },
+          "500": {
+            "$ref": "#/components/responses/misconfigured"
+          },
+          "502": {
+            "$ref": "#/components/responses/upstream"
+          },
+          "503": {
+            "$ref": "#/components/responses/session_unavailable"
+          },
+          "504": {
+            "$ref": "#/components/responses/timeout"
+          }
+        },
+        "summary": "The current KSeF session"
+      }
+    }
+  },
+  "security": [
+    {
+      "bearer": []
+    }
+  ]
+}

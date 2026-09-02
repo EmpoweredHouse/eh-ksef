@@ -159,8 +159,14 @@ defmodule EhKsef.Certificates.CSRTest do
         {:ok, csr, _key} = CSR.build(@company)
         {output, 0} = run_openssl(openssl, csr, "oids")
 
-        assert output =~ "organizationIdentifier=VATPL-5265877635"
-        assert output =~ "UID-123"
+        # Builds disagree on how to print a DN: Homebrew's OpenSSL 3 writes
+        # `CN=Acme`, Ubuntu's writes `CN = Acme`. Neither says anything about the
+        # request, and this test is about the OIDs surviving the round trip, so the
+        # spacing is normalised away rather than pinned to whichever build ran.
+        subject = String.replace(output, ~r/\s*=\s*/, "=")
+
+        assert subject =~ "organizationIdentifier=VATPL-5265877635"
+        assert subject =~ "UID-123"
       end
     end
 

@@ -8,7 +8,7 @@ defmodule EhKsef.MixProject do
     [
       app: :eh_ksef,
       version: @version,
-      elixir: "~> 1.15",
+      elixir: "~> 1.18",
       elixirc_paths: elixirc_paths(Mix.env()),
       elixirc_options: [warnings_as_errors: true],
       start_permanent: Mix.env() == :prod,
@@ -17,7 +17,12 @@ defmodule EhKsef.MixProject do
       test_coverage: [
         summary: [threshold: 85],
         # `mix eh_ksef.server` is developer tooling that blocks forever by design.
-        ignore_modules: [Mix.Tasks.EhKsef.Server, Mix.Tasks.EhKsef.CheckEndpoints]
+        ignore_modules: [
+          Mix.Tasks.EhKsef.Server,
+          Mix.Tasks.EhKsef.CheckEndpoints,
+          Mix.Tasks.EhKsef.Openapi,
+          Mix.Tasks.EhKsef.Gen
+        ]
       ],
       dialyzer: dialyzer(),
       name: "EhKsef",
@@ -42,6 +47,9 @@ defmodule EhKsef.MixProject do
   end
 
   defp elixirc_paths(:test), do: ["lib", "test/support"]
+  # The code generator is a development tool. It is not compiled into the released
+  # library and `package.files` does not ship it.
+  defp elixirc_paths(:dev), do: ["lib", "gen"]
   defp elixirc_paths(_), do: ["lib"]
 
   defp deps do
@@ -136,6 +144,7 @@ defmodule EhKsef.MixProject do
           EhKsef.Config,
           EhKsef.Error,
           EhKsef.Limits,
+          EhKsef.OpenAPI,
           EhKsef.Types,
           EhKsef.Telemetry,
           EhKsef.Nip

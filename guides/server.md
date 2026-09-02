@@ -50,14 +50,14 @@ variables the Mix task does, and the release binds to `0.0.0.0` because a contai
 that bound to the loopback address would be unreachable.
 
 ```bash
-docker build -t ksef .
+docker build -t eh_ksef .
 
 docker run --rm -p 4000:4000 \
   -e KSEF_ENVIRONMENT=test \
   -e KSEF_NIP=5265877635 \
   -e KSEF_TOKEN=... \
   -e KSEF_SERVER_API_KEY=$(openssl rand -hex 32) \
-  ksef
+  eh_ksef
 ```
 
 | Variable | Meaning |
@@ -79,7 +79,7 @@ docker run --rm -p 4000:4000 \
   -e KSEF_CERT_PEM=/secrets/ksef.crt \
   -e KSEF_NIP=5265877635 \
   -e KSEF_SERVER_API_KEY=... \
-  ksef
+  eh_ksef
 ```
 
 The container runs as an unprivileged user, and its `HEALTHCHECK` polls `/healthz` —
@@ -92,7 +92,7 @@ authenticates callers rather than exposing it directly.
 
 ## Routes
 
-Every route except `/healthz` and `/openapi.json` requires
+Every route except `/healthz`, `/openapi.json` and `/docs` requires
 `Authorization: Bearer <api_key>`, compared in constant time. The service refuses to
 start without an `:api_key`, so a deployment that forgets one fails loudly instead of
 serving the taxpayer's session to anyone who can reach the port.
@@ -101,6 +101,7 @@ serving the taxpayer's session to anyone who can reach the port.
 | --- | --- | --- |
 | `GET` | `/healthz` | Liveness |
 | `GET` | `/openapi.json` | This service's own contract |
+| `GET` | `/docs` | A browsable reference, when enabled |
 | `GET` | `/v1/status` | Current session context and expiry |
 | `POST` | `/v1/invoices/query` | Search metadata |
 | `GET` | `/v1/invoices/{ksef_number}` | Download one invoice as XML |
@@ -156,6 +157,64 @@ Paging is `page_offset` and `page_size` in the same body; the response carries
 
 Invalid filters are caught locally and returned as `400`, so a typo never costs a
 request against KSeF.
+
+## Generating a client
+
+`GET /openapi.json` is a complete OpenAPI 3.1 description — every request and response
+carries a schema, so a generator produces a typed client rather than methods that take
+and return nothing:
+
+```bash
+openapi-generator generate -i http://localhost:4000/openapi.json -g typescript-fetch -o ./ksef
+```
+
+The same document is committed at `priv/openapi/eh-ksef-server.json`, so a client can be
+generated without running the service, and a change to the contract shows up in a pull
+request diff. `mix eh_ksef.openapi --check` fails if the two disagree, and CI runs it.
+
+Field names are camelCase in both directions — the same spelling KSeF itself uses — and
+amounts are decimal *strings* rather than JSON numbers, so money cannot be rounded by a
+float somewhere in the client.
+
+## Reading the docs in a browser
+
+`GET /docs` renders the description as a reference page. It is off by default, because
+the page is unauthenticated and lists every route the service has:
+
+```bash
+KSEF_SERVER_DOCS=true mix eh_ksef.server
+```
+
+`mix eh_ksef.server` and `config/runtime.exs` both build the server options from the
+environment and replace `config :eh_ksef, EhKsef.Server` wholesale, so use the variable
+rather than the config file when starting the service either of those ways. In a
+container, pass `-e KSEF_SERVER_DOCS=true`. When you start `EhKsef.Server.Endpoint`
+yourself, `docs: true` in its options does the same thing.
+
+The renderer is served from the service itself rather than a CDN, so the page works on a
+network with no outbound access and an operator's browser never talks to a third party.
+
+## Validation
+
+Requests are checked against the same description the service publishes, so a malformed
+body is a `400` with an RFC 7807 document naming the field, before anything reaches KSeF:
+
+```json
+{
+  "title": "validation",
+  "status": 400,
+  "detail": "dateRange.from is required",
+  "errors": [{"code": null, "description": "dateRange.from is required"}]
+}
+```
+
+Two consequences worth knowing:
+
+  * `?formCode=` and `?wait=` now reject values outside the documented set. Previously an
+    unrecognised `formCode` silently fell back to `FA(3)` — which meant issuing a legal
+    document under a schema the caller had not asked for.
+  * `pageSize` and `pageOffset` still accept a non-numeric string and fall back to the
+    default, rather than failing a search over a typo.
 
 ## Errors
 

@@ -36,7 +36,9 @@ end
 No external binaries are required — no `xmlsec1`, no `openssl` CLI. Signing and
 cryptography use OTP's `:crypto` and `:public_key`.
 
-Requires Elixir 1.15+ and OTP 25+.
+Requires Elixir 1.18+ and OTP 28+. The floor is set by OTP's ASN.1 encoder: before
+OTP 28 it cannot encode `organizationIdentifier` (2.5.4.97), which every company
+certificate needs.
 
 ## Table of contents
 
@@ -555,16 +557,21 @@ curl -H "Authorization: Bearer $KSEF_SERVER_API_KEY" \
 ```
 
 It serves **one taxpayer**, keeps the session fresh itself, and returns RFC 7807 errors
-in the same shape KSeF uses. It describes itself at `GET /openapi.json`.
+in the same shape KSeF uses.
+
+It publishes a complete OpenAPI 3.1 description at `GET /openapi.json` — schemas and all,
+so `openapi-generator` produces a typed client — validates incoming requests against it,
+and renders it as a browsable reference at `GET /docs`. The same document is committed at
+`priv/openapi/eh-ksef-server.json`.
 
 The same service ships as a container — the
 [`Dockerfile`](https://github.com/EmpoweredHouse/eh-ksef/blob/main/Dockerfile) builds a release
 of it, configured entirely from the environment:
 
 ```bash
-docker build -t ksef .
+docker build -t eh_ksef .
 docker run --rm -p 4000:4000 \
-  -e KSEF_NIP=5265877635 -e KSEF_TOKEN=... -e KSEF_SERVER_API_KEY=... ksef
+  -e KSEF_NIP=5265877635 -e KSEF_TOKEN=... -e KSEF_SERVER_API_KEY=... eh_ksef
 ```
 
 `:plug` and `:bandit` are optional dependencies, so using the library alone pulls
@@ -584,8 +591,10 @@ Of the 59 endpoints in KSeF API v2, **34** are implemented:
 | Permissions (`/permissions/*`) | ⏳ planned |
 | Peppol, rate limits, offline QR codes | ⏳ planned |
 
-`mix eh_ksef.check_endpoints` diffs what is implemented against the bundled
-`priv/openapi/ksef-v2.json`, so this table cannot quietly go stale.
+`mix eh_ksef.check_endpoints` diffs what is implemented against `EhKsef.OpenAPI`, the
+endpoint table generated from the bundled `priv/openapi/ksef-v2.json`, so this table
+cannot quietly go stale. `EhKsef.OpenAPI` also carries each endpoint's documentation link
+and the request limits KSeF publishes for it.
 
 ## Security notes
 

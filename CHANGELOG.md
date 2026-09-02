@@ -9,6 +9,28 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - Initial project scaffolding.
+- `EhKsef.Server.OpenAPI` now publishes a complete OpenAPI 3.1 description: every request
+  and response carries a JSON Schema, parameters and media types are declared, and error
+  responses name concrete status codes rather than `4XX`/`5XX`. `openapi-generator` and
+  `openapi-typescript` produce a usable typed client from it. The document is assembled
+  from `EhKsef.Server.OpenAPI.Registry`, and a test compares it against the router's
+  routes in both directions.
+- `mix eh_ksef.openapi` writes that description to `priv/openapi/eh-ksef-server.json`,
+  which is committed so contract changes appear in review. `--check` fails on drift, and
+  CI runs it.
+- `GET /docs` renders the description as a browsable reference. The renderer is vendored
+  in `priv/docs` and served from the service, so it works with no outbound network access
+  and no third-party request from an operator's browser. Off by default; enable with
+  `config :eh_ksef, EhKsef.Server, docs: true`.
+- `EhKsef.Server.Validate` checks requests against the published description before they
+  reach KSeF, rendering failures as RFC 7807 documents that name the offending field.
+  `EhKsef.Server.Params` remains authoritative for semantic rules.
+- `EhKsef.OpenAPI` — the KSeF API v2 endpoint table, generated from the bundled
+  description by `mix eh_ksef.gen`: every operation's method, path, tag, KSeF summary, a
+  derived documentation link, and the request limits KSeF publishes for it. A test
+  asserts every documentation link written by hand in `lib/` is one the table also
+  derives, so a KSeF revision that moves an operation cannot leave a stale link behind.
+  The generator lives in `gen/`, is compiled only in `:dev`, and is not shipped.
 - `EhKsef.Limits.check_date_range/2`, called by `EhKsef.Invoices.query_metadata/4`
   and `EhKsef.Invoices.export/4`: a `dateRange` wider than
   `EhKsef.Limits.max_date_range_days/0` now fails locally with a `:validation` error
@@ -117,3 +139,23 @@ All notable changes to this project are documented here. The format follows
 34 of the 59 endpoints in KSeF API v2. Authentication, certificates, fetching and
 sending are complete; permissions, KSeF token management, Peppol and rate limits
 are not yet wrapped.
+
+### Changed
+
+- `POST /v1/invoices` rejects a `form_code` or `wait` value outside the documented set.
+  An unrecognised `form_code` previously fell back to `FA(3)` in silence — issuing a legal
+  document under a schema the caller had not asked for. `page_size` and `page_offset` keep
+  their existing leniency and still fall back to the default.
+- Malformed JSON is answered with an RFC 7807 document rather than `Plug.Parsers`' own
+  error body, so every 4xx matches what the description promises.
+- **The minimum is now Elixir 1.18 and OTP 28**, raised from Elixir 1.15 / OTP 25.
+  The older versions were advertised but did not work: `public_key` cannot ASN.1-encode
+  `organizationIdentifier` (2.5.4.97) before OTP 28, so `EhKsef.Signer.TestCertificate`
+  raises when sealing a company certificate. `EhKsef.Certificates.CSR` sidesteps this by
+  encoding its DER by hand, which is why certificate *requests* worked and certificates
+  did not. Declaring the real floor is honest; making the older versions work means
+  hand-encoding the certificate DN too, which is worth doing separately.
+- `mix eh_ksef.check_endpoints` takes its endpoint list from `EhKsef.OpenAPI` rather than
+  re-parsing the bundled JSON, and so no longer uses the optional `:jason` dependency at
+  all. It skips files that mention KSeF paths as data rather than calling them — without
+  that, the generated table would have made it report every endpoint as implemented.

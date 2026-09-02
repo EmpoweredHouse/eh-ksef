@@ -14,6 +14,8 @@ if Code.ensure_loaded?(Plug.Router) do
     | --- | --- | --- | --- |
     | `GET` | `/healthz` | — | — |
     | `GET` | `/openapi.json` | — | — |
+    | `GET` | `/docs` | — | — |
+    | `GET` | `/docs/redoc.standalone.js` | — | — |
     | `GET` | `/v1/status` | `EhKsef.Session.Server.session/1` | — |
     | `POST` | `/v1/invoices/query` | `EhKsef.Invoices.query_metadata/4` | `POST /invoices/query/metadata` |
     | `GET` | `/v1/invoices/:ksef_number` | `EhKsef.Invoices.get/3` | `GET /invoices/ksef/{ksefNumber}` |
@@ -23,13 +25,19 @@ if Code.ensure_loaded?(Plug.Router) do
     | `GET` | `/v1/certificates` | `EhKsef.Certificates.query/3` | `POST /certificates/query` |
     | `GET` | `/v1/certificates/limits` | `EhKsef.Certificates.limits/2` | `GET /certificates/limits` |
 
-    `/healthz` and `/openapi.json` are unauthenticated so a load balancer can probe the
-    service and a client can generate stubs. Everything else requires
-    `Authorization: Bearer <api_key>`, and `EhKsef.Server.Endpoint` refuses to start
-    without one.
+    `/healthz`, `/openapi.json` and the `/docs` pair are unauthenticated, so a load
+    balancer can probe the service, a client can generate stubs, and a browser — which
+    cannot send a bearer header when following a link — can read the reference. `/docs`
+    additionally requires `config :eh_ksef, EhKsef.Server, docs: true`.
+
+    Everything else requires `Authorization: Bearer <api_key>`, and
+    `EhKsef.Server.Endpoint` refuses to start without one.
     """
 
     use Plug.Router
+    # `Plug.Parsers` raises on malformed JSON, and the default rendering is not
+    # problem+json — which the description says every 4xx is.
+    use Plug.ErrorHandler
 
     plug :match
     plug :authenticate
@@ -39,6 +47,10 @@ if Code.ensure_loaded?(Plug.Router) do
       json_decoder: Jason,
       pass: ["*/*"],
       body_reader: {__MODULE__, :read_body, []}
+
+    # After :authenticate, so an unauthenticated bad request is a 401 rather than a
+    # 400 that tells an anonymous caller what the body should have looked like.
+    plug EhKsef.Server.Validate
 
     plug :dispatch
 
@@ -81,6 +93,22 @@ if Code.ensure_loaded?(Plug.Router) do
 
     get "/openapi.json" do
       send_json(conn, 200, EhKsef.Server.OpenAPI.spec())
+    end
+
+    get "/docs" do
+      if EhKsef.Server.Docs.enabled?() do
+        EhKsef.Server.Docs.render(conn)
+      else
+        send_problem(conn, docs_disabled(), 404)
+      end
+    end
+
+    get "/docs/redoc.standalone.js" do
+      if EhKsef.Server.Docs.enabled?() do
+        EhKsef.Server.Docs.render_asset(conn)
+      else
+        send_problem(conn, docs_disabled(), 404)
+      end
     end
 
     get "/v1/status" do
@@ -174,11 +202,25 @@ if Code.ensure_loaded?(Plug.Router) do
       send_problem(conn, EhKsef.Error.new(:not_found, "no such route"), 404)
     end
 
+    @impl Plug.ErrorHandler
+    @spec handle_errors(Plug.Conn.t(), map()) :: Plug.Conn.t()
+    def handle_errors(conn, %{reason: reason}) do
+      kind = if conn.status in 400..499, do: :validation, else: :server_error
+
+      send_problem(conn, EhKsef.Error.new(kind, message(reason)), conn.status || 500)
+    end
+
+    @spec message(term()) :: String.t()
+    defp message(%{__exception__: true} = exception), do: Exception.message(exception)
+    defp message(_other), do: "the request could not be processed"
+
     # --- Plugs --------------------------------------------------------------
 
     # `/healthz` so a load balancer can probe it, and `/openapi.json` because the
     # service's own contract is not a secret and clients need it to generate stubs.
-    @public_paths ["/healthz", "/openapi.json"]
+    # `/docs` and its renderer join them: a browser navigating to a page cannot send a
+    # bearer header, and the page is static HTML over a document that is already public.
+    @public_paths ["/healthz", "/openapi.json", "/docs", "/docs/redoc.standalone.js"]
 
     @doc false
     @spec authenticate(Plug.Conn.t(), keyword()) :: Plug.Conn.t()
@@ -216,6 +258,14 @@ if Code.ensure_loaded?(Plug.Router) do
     end
 
     # --- Helpers ------------------------------------------------------------
+
+    @spec docs_disabled() :: EhKsef.Error.t()
+    defp docs_disabled do
+      EhKsef.Error.new(
+        :not_found,
+        "the API reference is not enabled; set `config :eh_ksef, EhKsef.Server, docs: true`"
+      )
+    end
 
     # `Plug.Parsers` stashes the body it read; anything it passed through is still
     # on the connection and has to be read now.
@@ -323,6 +373,8 @@ if Code.ensure_loaded?(Plug.Router) do
       end
     end
 
+    # The DER bytes are the certificate itself, not metadata about it; `/v1/certificates`
+    # is a listing, and `EhKsef.Certificates.retrieve/3` is how you fetch the material.
     @spec certificate_json(EhKsef.Certificates.Certificate.t()) :: map()
     defp certificate_json(certificate) do
       certificate

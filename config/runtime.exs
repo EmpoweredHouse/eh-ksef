@@ -52,6 +52,8 @@ if config_env() == :prod do
       ip: ip,
       port: integer.("KSEF_SERVER_PORT", 4000),
       api_key: System.get_env("KSEF_SERVER_API_KEY"),
+      # Unauthenticated and advertises every route, so it is opt-in.
+      docs: System.get_env("KSEF_SERVER_DOCS") in ["1", "true", "yes"],
       environment: environment,
       nip: System.get_env("KSEF_NIP"),
       ksef_token: System.get_env("KSEF_TOKEN"),

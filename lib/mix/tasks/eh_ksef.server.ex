@@ -17,6 +17,7 @@ defmodule Mix.Tasks.EhKsef.Server do
   | `KSEF_KEY_PEM` / `KSEF_CERT_PEM` | paths to a key and certificate, instead of a token |
   | `KSEF_SERVER_API_KEY` | required by every route except `/healthz` |
   | `KSEF_SERVER_PORT` | defaults to `4000` |
+  | `KSEF_SERVER_DOCS` | `true` serves the API reference at `/docs`; off by default |
 
   Environment variables are for development. In production, configure the
   application properly and start it as a release — see `guides/server.md`.
@@ -60,6 +61,7 @@ defmodule Mix.Tasks.EhKsef.Server do
       enabled: true,
       port: env_integer("KSEF_SERVER_PORT", 4000),
       api_key: System.get_env("KSEF_SERVER_API_KEY"),
+      docs: env_boolean("KSEF_SERVER_DOCS", false),
       environment: environment(),
       nip: System.get_env("KSEF_NIP"),
       ksef_token: System.get_env("KSEF_TOKEN"),
@@ -75,6 +77,16 @@ defmodule Mix.Tasks.EhKsef.Server do
       "prod" -> :prod
       "demo" -> :demo
       _test -> :test
+    end
+  end
+
+  # `/docs` is unauthenticated and advertises every route, so it stays opt-in rather
+  # than following the "development convenience" default of the variables around it.
+  @spec env_boolean(String.t(), boolean()) :: boolean()
+  defp env_boolean(name, default) do
+    case System.get_env(name) do
+      nil -> default
+      value -> String.downcase(value) in ["1", "true", "yes"]
     end
   end
 
