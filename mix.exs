@@ -36,7 +36,9 @@ defmodule EhKsef.MixProject do
   end
 
   def cli do
-    [preferred_envs: ["test.integration": :test, coveralls: :test]]
+    # `precommit` ends in `mix test`, which refuses to run outside MIX_ENV=test.
+    # Without it here the documented pre-push gate fails on its last step.
+    [preferred_envs: ["test.integration": :test, coveralls: :test, precommit: :test]]
   end
 
   defp elixirc_paths(:test), do: ["lib", "test/support"]
@@ -141,7 +143,7 @@ defmodule EhKsef.MixProject do
         Authentication: ~r"^EhKsef\.(Auth|Session|Credential|Context|TokenStore)",
         Certificates: ~r"^EhKsef\.Certificates",
         Invoices: ~r"^EhKsef\.(Invoice|Invoices|FormCode|QR)",
-        "Sending sessions": ~r"^EhKsef\.(Sessions|UPO)",
+        Sending: ~r"^EhKsef\.(Sending|UPO)",
         Tokens: ~r"^EhKsef\.Tokens",
         "Crypto & signing": ~r"^EhKsef\.(Crypto|Signer|KeyStore|X509)",
         Transport: ~r"^EhKsef\.(HTTP|RateLimiter)",

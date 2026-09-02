@@ -18,7 +18,7 @@ defmodule EhKsef.Server.Send do
   only generated on close.
   """
 
-  alias EhKsef.{Sessions, UPO}
+  alias EhKsef.{Sending, UPO}
 
   @doc """
   Sends one invoice in a session of its own.
@@ -41,16 +41,16 @@ defmodule EhKsef.Server.Send do
   def run(config, session, invoice_xml, params) do
     form_code = form_code(params)
 
-    with {:ok, sending} <- Sessions.open_online(config, session, form_code: form_code),
-         {:ok, submitted} <- Sessions.send_invoice(config, session, sending, invoice_xml),
+    with {:ok, sending} <- Sending.open_interactive(config, session, form_code: form_code),
+         {:ok, submitted} <- Sending.send_invoice(config, session, sending, invoice_xml),
          # Always close: the UPO is only generated on close, and an abandoned
          # session counts against the per-context limit until it expires.
-         :ok <- Sessions.close(config, session, sending) do
+         :ok <- Sending.close(config, session, sending) do
       finish(config, session, sending, submitted, params)
     end
   end
 
-  @spec finish(EhKsef.Config.t(), EhKsef.Session.t(), map(), struct(), map()) ::
+  @spec finish(EhKsef.Config.t(), EhKsef.Session.t(), Sending.Session.t(), struct(), map()) ::
           {:ok, map()} | {:error, EhKsef.Error.t()}
   defp finish(config, session, sending, submitted, params) do
     if wait?(params) do
@@ -65,12 +65,12 @@ defmodule EhKsef.Server.Send do
     end
   end
 
-  @spec await(EhKsef.Config.t(), EhKsef.Session.t(), map(), struct()) ::
+  @spec await(EhKsef.Config.t(), EhKsef.Session.t(), Sending.Session.t(), struct()) ::
           {:ok, map()} | {:error, EhKsef.Error.t()}
   defp await(config, session, sending, submitted) do
-    with {:ok, _info} <- Sessions.await(config, session, sending),
+    with {:ok, _info} <- Sending.await(config, session, sending),
          {:ok, status} <-
-           Sessions.invoice_status(config, session, sending, submitted.reference_number) do
+           Sending.invoice_status(config, session, sending, submitted.reference_number) do
       {:ok,
        %{
          sessionReferenceNumber: sending.reference_number,
@@ -83,11 +83,11 @@ defmodule EhKsef.Server.Send do
     end
   end
 
-  @spec upo(EhKsef.Config.t(), EhKsef.Session.t(), map(), struct()) :: map() | nil
+  @spec upo(EhKsef.Config.t(), EhKsef.Session.t(), Sending.Session.t(), struct()) :: map() | nil
   defp upo(config, session, sending, status) do
-    with true <- Sessions.InvoiceStatus.accepted?(status),
+    with true <- Sending.InvoiceStatus.accepted?(status),
          {:ok, xml} <-
-           Sessions.invoice_upo(config, session, sending, status.reference_number),
+           Sending.invoice_upo(config, session, sending, status.reference_number),
          {:ok, parsed} <- UPO.parse(xml) do
       # The signed XML is the evidence, so it is returned alongside the summary
       # rather than replaced by it.
@@ -100,8 +100,8 @@ defmodule EhKsef.Server.Send do
   @spec outcome(struct()) :: String.t()
   defp outcome(status) do
     cond do
-      Sessions.InvoiceStatus.accepted?(status) -> "accepted"
-      Sessions.InvoiceStatus.rejected?(status) -> "rejected"
+      Sending.InvoiceStatus.accepted?(status) -> "accepted"
+      Sending.InvoiceStatus.rejected?(status) -> "rejected"
       true -> "pending"
     end
   end

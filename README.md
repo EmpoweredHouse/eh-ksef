@@ -63,7 +63,7 @@ config = EhKsef.new(environment: :test)
 | `EhKsef.Auth` | Authentication and session lifecycle |
 | `EhKsef.Certificates` | KSeF certificate enrolment, retrieval and revocation |
 | `EhKsef.Invoices` | Searching, downloading and exporting invoices |
-| `EhKsef.Sessions` | Sending invoices, and retrieving UPO |
+| `EhKsef.Sending` | Sending invoices, and retrieving UPO |
 | `EhKsef.Invoice.Parser` / `EhKsef.Invoice.Builder` | FA(2)/FA(3) XML in and out |
 | `EhKsef.Error` | One normalized error type for every failure |
 
@@ -208,31 +208,37 @@ failure. Keep the `encryption` — KSeF does not store your key.
 ## Sending invoices
 
 ```elixir
-{:ok, sending} = EhKsef.Sessions.open_online(config, session)
-{:ok, submitted} = EhKsef.Sessions.send_invoice(config, session, sending, invoice_xml)
-:ok = EhKsef.Sessions.close(config, session, sending)
+{:ok, result} = EhKsef.Sending.send_all(config, session, [invoice_xml])
 
-{:ok, info} = EhKsef.Sessions.await(config, session, sending)
-{:ok, status} = EhKsef.Sessions.invoice_status(config, session, sending, submitted.reference_number)
-
-status.ksef_number  #=> "5265877635-20260901-01ABCDEF1234-7A"
+result.accepted   #=> [%EhKsef.Sending.InvoiceStatus{ksef_number: "5265877635-2026..."}]
+result.rejected   #=> []
+result.upo        #=> the collective UPO XML
 ```
 
-> **Acceptance is not validation.** `send_invoice/5` returning `{:ok, _}` means KSeF
-> took the document for processing. Validation is asynchronous and can reject it
-> minutes later; the KSeF number appears only once it passes. Check
-> `EhKsef.Sessions.InvoiceStatus.accepted?/1` before telling anyone the invoice was
-> issued.
+`send_all/4` opens a session, submits, closes, waits for validation and collects the
+UPO — five steps in an order that matters, since the UPO exists only after the close
+and the KSeF numbers only after validation.
 
-Close the session explicitly: the **UPO** — the legal proof of issue — is only
-generated on close.
+> **Acceptance is not validation.** A session can close successfully with some of its
+> invoices rejected, so check `result.rejected` even on `{:ok, _}`. Validation is
+> asynchronous and can reject an invoice minutes after KSeF took it.
+
+Store the UPO **XML**, not just the parsed struct — the signature is what makes it
+evidence.
 
 ```elixir
-{:ok, xml} = EhKsef.Sessions.session_upo(config, session, sending, hd(info.upo_reference_numbers))
-{:ok, upo} = EhKsef.UPO.parse(xml)
+{:ok, upo} = EhKsef.UPO.parse(result.upo)
 ```
 
-Store the UPO XML, not just the parsed struct. The signature is what makes it evidence.
+Drive the steps yourself when you need to send invoices as they are issued rather
+than in one go:
+
+```elixir
+{:ok, sending} = EhKsef.Sending.open_interactive(config, session)
+{:ok, submitted} = EhKsef.Sending.send_invoice(config, session, sending, invoice_xml)
+:ok = EhKsef.Sending.close(config, session, sending)
+{:ok, info} = EhKsef.Sending.await(config, session, sending)
+```
 
 Bulk sending uses a batch session — see [`guides/sending-invoices.md`](guides/sending-invoices.md).
 
@@ -333,7 +339,7 @@ when the issue date precedes acceptance.
 
 ```elixir
 {:ok, submitted} =
-  EhKsef.Sessions.send_invoice(config, session, sending, xml, offline_mode: true)
+  EhKsef.Sending.send_invoice(config, session, sending, xml, offline_mode: true)
 ```
 
 The QR host differs per environment (`qr-test`, `qr-demo`, `qr`) and is separate from

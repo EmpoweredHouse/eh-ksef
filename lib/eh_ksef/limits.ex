@@ -101,7 +101,7 @@ defmodule EhKsef.Limits do
   Maximum size of one part of a batch upload package, in bytes (100 MB).
 
   Measured on the **plaintext** part, before encryption — encrypting adds PKCS#7
-  padding and pushes the uploaded bytes slightly over. `EhKsef.Sessions.prepare_package/4`
+  padding and pushes the uploaded bytes slightly over. `EhKsef.Sending.prepare_package/3`
   splits on this boundary.
 
   Not to be confused with `export_part_max_bytes/0`: an export's 50 MiB parts are

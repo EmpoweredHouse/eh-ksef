@@ -1,4 +1,4 @@
-defmodule EhKsef.Sessions do
+defmodule EhKsef.Sending do
   @moduledoc """
   Sending invoices to KSeF, through an interactive or a batch session.
 
@@ -11,15 +11,29 @@ defmodule EhKsef.Sessions do
   | Lifetime | 12 hours | until closed |
   | Upload | inline in the request | to presigned URLs |
 
-  ## The interactive flow
+  ## The short way
 
-      {:ok, sending} = EhKsef.Sessions.open_online(config, session)
+  `send_all/4` runs the whole interactive flow — open, send, close, wait, collect the
+  UPO — and is what most callers want:
 
-      {:ok, submitted} = EhKsef.Sessions.send_invoice(config, session, sending, invoice_xml)
+      {:ok, result} = EhKsef.Sending.send_all(config, session, [invoice_xml])
 
-      :ok = EhKsef.Sessions.close(config, session, sending)
-      {:ok, info} = EhKsef.Sessions.await(config, session, sending)
-      {:ok, upo} = EhKsef.Sessions.session_upo(config, session, sending, hd(info.upo_reference_numbers))
+      result.accepted   #=> [%EhKsef.Sending.InvoiceStatus{ksef_number: "..."}]
+      result.rejected   #=> []
+      result.upo        #=> the collective UPO XML
+
+  ## The long way
+
+  Drive the steps yourself when you need to interleave other work, or send invoices
+  as they are issued rather than in one go:
+
+      {:ok, sending} = EhKsef.Sending.open_interactive(config, session)
+
+      {:ok, submitted} = EhKsef.Sending.send_invoice(config, session, sending, invoice_xml)
+
+      :ok = EhKsef.Sending.close(config, session, sending)
+      {:ok, info} = EhKsef.Sending.await(config, session, sending)
+      {:ok, upo} = EhKsef.Sending.session_upo(config, session, sending, hd(info.upo_reference_numbers))
 
   ## Acceptance is not success
 
@@ -32,9 +46,13 @@ defmodule EhKsef.Sessions do
   ## Encryption
 
   Invoices are encrypted before they leave your machine, with an AES key sealed for
-  the Ministry of Finance. `open_online/3` generates one per session by default;
-  keep the returned `EhKsef.Crypto.Encryption` if you want to reuse it, and prefer a
-  fresh key per session, as the Ministry recommends.
+  the Ministry of Finance. A fresh key per session is generated for you and carried on
+  the session — `EhKsef.Sending.Session`'s `:encryption` — or, for a batch, on the
+  `EhKsef.Sending.Package`. You never have to pass the same key to two calls and keep
+  them agreeing; that was possible once, and it failed silently.
+
+  Nothing here needs the key after the session closes. An invoice *export* is the
+  opposite — see `EhKsef.Invoices.export/4`.
 
   ## Reference
 
@@ -45,24 +63,25 @@ defmodule EhKsef.Sessions do
 
   alias EhKsef.Crypto.Encryption
   alias EhKsef.HTTP.{Request, Response}
+  alias EhKsef.Sending.{InvoiceStatus, Package, Part, Status, UploadRequest}
+  # `EhKsef.Sending.Session` is the sending session; `EhKsef.Session` is the
+  # authentication session. Both appear in nearly every signature here, so neither
+  # gets the bare name.
+  alias EhKsef.Sending.Session, as: SendingSession
   alias EhKsef.Session
-  alias EhKsef.Sessions.{InvoiceStatus, SessionInfo}
 
   @default_poll_interval 3_000
   @default_timeout 300_000
 
   @typedoc """
-  An open sending session.
-
-    * `:encryption` — the key its invoices are encrypted with. Needed for every
-      subsequent `send_invoice/5`.
-    * `:upload_requests` — for a batch session, where to `PUT` each package part.
+  The outcome of `send_all/4`: what KSeF accepted, what it rejected, and the UPO.
   """
-  @type sending_session :: %{
-          reference_number: EhKsef.Types.reference_number(),
-          valid_until: DateTime.t() | nil,
-          encryption: Encryption.t(),
-          upload_requests: [map()]
+  @type result :: %{
+          session: SendingSession.t(),
+          status: Status.t(),
+          accepted: [InvoiceStatus.t()],
+          rejected: [InvoiceStatus.t()],
+          upo: binary() | nil
         }
 
   @doc """
@@ -85,12 +104,12 @@ defmodule EhKsef.Sessions do
 
   ## Examples
 
-      {:ok, sending} = EhKsef.Sessions.open_online(config, session, form_code: :fa3)
+      {:ok, sending} = EhKsef.Sending.open_interactive(config, session, form_code: :fa3)
       sending.reference_number
   """
-  @spec open_online(EhKsef.Config.t(), Session.t(), keyword()) ::
-          {:ok, sending_session()} | {:error, EhKsef.Error.t()}
-  def open_online(%EhKsef.Config{} = config, %Session{} = session, opts \\ []) do
+  @spec open_interactive(EhKsef.Config.t(), Session.t(), keyword()) ::
+          {:ok, SendingSession.t()} | {:error, EhKsef.Error.t()}
+  def open_interactive(%EhKsef.Config{} = config, %Session{} = session, opts \\ []) do
     form_code = Keyword.get(opts, :form_code, :fa3)
 
     with :ok <- check_form_code(config, form_code),
@@ -103,7 +122,7 @@ defmodule EhKsef.Sessions do
       "/sessions/online"
       |> Request.post(access_token: session.access_token, body: {:json, body})
       |> EhKsef.HTTP.request(config)
-      |> decode_session(encryption)
+      |> decode_session(:interactive, encryption)
     end
   end
 
@@ -128,17 +147,42 @@ defmodule EhKsef.Sessions do
 
   ## Examples
 
-      {:ok, submitted} = EhKsef.Sessions.send_invoice(config, session, sending, invoice_xml)
-      {:ok, status} = EhKsef.Sessions.invoice_status(config, session, sending, submitted.reference_number)
+      {:ok, submitted} = EhKsef.Sending.send_invoice(config, session, sending, invoice_xml)
+      {:ok, status} = EhKsef.Sending.invoice_status(config, session, sending, submitted.reference_number)
   """
-  @spec send_invoice(EhKsef.Config.t(), Session.t(), sending_session(), iodata(), keyword()) ::
-          {:ok, InvoiceStatus.t()} | {:error, EhKsef.Error.t()}
+  @spec send_invoice(
+          EhKsef.Config.t(),
+          Session.t(),
+          SendingSession.t(),
+          iodata(),
+          keyword()
+        ) :: {:ok, InvoiceStatus.t()} | {:error, EhKsef.Error.t()}
+  def send_invoice(config, session, sending, invoice_xml, opts \\ [])
+
+  # A session rebuilt with `Session.new/2` has no key, and encrypting with a key the
+  # session never declared would be accepted and then fail to decrypt server-side.
+  def send_invoice(
+        %EhKsef.Config{},
+        %Session{},
+        %SendingSession{encryption: nil} = sending,
+        _invoice_xml,
+        _opts
+      ) do
+    {:error,
+     EhKsef.Error.new(
+       :validation,
+       "session #{sending.reference_number} carries no encryption key, so nothing can be " <>
+         "sent to it. A session rebuilt with EhKsef.Sending.Session.new/2 can be closed " <>
+         "and queried, but only the process that opened it holds the key."
+     )}
+  end
+
   def send_invoice(
         %EhKsef.Config{} = config,
         %Session{} = session,
-        sending,
+        %SendingSession{mode: :interactive} = sending,
         invoice_xml,
-        opts \\ []
+        opts
       ) do
     plaintext = IO.iodata_to_binary(invoice_xml)
 
@@ -164,29 +208,50 @@ defmodule EhKsef.Sessions do
     end
   end
 
-  @doc """
-  Closes an interactive session, which starts generation of its collective UPO.
+  def send_invoice(
+        %EhKsef.Config{},
+        %Session{},
+        %SendingSession{mode: :batch} = sending,
+        _invoice_xml,
+        _opts
+      ) do
+    {:error,
+     EhKsef.Error.new(
+       :validation,
+       "#{sending.reference_number} is a batch session; its invoices arrive as an " <>
+         "uploaded package. Use open_interactive/3 to send them one at a time, or " <>
+         "upload_parts/3 to upload this one's package."
+     )}
+  end
 
-  Calls `POST /sessions/online/{referenceNumber}/close`
-  ([docs](https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Wysylka-interaktywna/paths/~1sessions~1online~1%7BreferenceNumber%7D~1close/post)).
+  @doc """
+  Closes a sending session, which starts generation of its collective UPO.
+
+  Calls `POST /sessions/online/{referenceNumber}/close` or
+  `POST /sessions/batch/{referenceNumber}/close`, chosen by the session's `:mode`
+  ([interactive](https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Wysylka-interaktywna/paths/~1sessions~1online~1%7BreferenceNumber%7D~1close/post),
+  [batch](https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Wysylka-wsadowa/paths/~1sessions~1batch~1%7BreferenceNumber%7D~1close/post)).
 
   Close explicitly rather than letting the session time out: the UPO — your proof of
-  issue — is only produced on close.
+  issue — is only produced on close, and an abandoned session counts against the
+  per-context cap until it expires.
+
+  Unlike `status/3` and the UPO calls, this takes the session struct rather than a
+  bare reference number: the two modes close at different endpoints, and a reference
+  number alone cannot say which. If you only stored the reference, rebuild the handle
+  with `EhKsef.Sending.Session.new/2`.
 
   ## Examples
 
-      :ok = EhKsef.Sessions.close(config, session, sending)
+      :ok = EhKsef.Sending.close(config, session, sending)
+
+      # Closing a batch session opened in an earlier run.
+      :ok = EhKsef.Sending.close(config, session, EhKsef.Sending.Session.new(:batch, reference))
   """
-  @spec close(EhKsef.Config.t(), Session.t(), sending_session() | EhKsef.Types.reference_number()) ::
+  @spec close(EhKsef.Config.t(), Session.t(), SendingSession.t()) ::
           :ok | {:error, EhKsef.Error.t()}
-  def close(config, session, sending_or_reference)
-
-  def close(%EhKsef.Config{} = config, %Session{} = session, %{reference_number: reference}),
-    do: close(config, session, reference)
-
-  def close(%EhKsef.Config{} = config, %Session{} = session, reference)
-      when is_binary(reference) do
-    "/sessions/online/#{reference}/close"
+  def close(%EhKsef.Config{} = config, %Session{} = session, %SendingSession{} = sending) do
+    "/sessions/#{segment(sending.mode)}/#{sending.reference_number}/close"
     |> Request.post(access_token: session.access_token)
     |> EhKsef.HTTP.request(config)
     |> discard_body()
@@ -200,117 +265,111 @@ defmodule EhKsef.Sessions do
 
   You declare the package up front — its size, hash, and the size and hash of every
   part — and KSeF replies with a presigned URL per part. Upload them with
-  `upload_part/3`, then `close_batch/3`.
+  `upload_parts/3`, then `close/3`.
 
-  `parts` must describe the **encrypted** bytes you will upload, while `archive` is
-  the **plaintext** package — KSeF checks both. `prepare_package/4` produces the
-  right shape; see its docs for why the two differ.
+  Takes a `EhKsef.Sending.Package` from `prepare_package/3`, which carries the
+  archive metadata, the parts and **the key they were encrypted with**. That key and
+  the one the session declares are necessarily the same, so the mismatch that used to
+  be possible here — accepted upload, undecryptable package, failure minutes later —
+  cannot happen.
 
   ## Options
 
-    * `:form_code` — as `open_online/3`.
-    * `:encryption` — a `EhKsef.Crypto.Encryption`. Generated if omitted.
-    * `:compression` — `:zip` (default) or `:tar_gz`.
+    * `:form_code` — as `open_interactive/3`.
     * `:offline_mode` — mark the whole batch as issued offline.
 
   ## Examples
 
-      {:ok, encryption} = EhKsef.Crypto.generate_encryption(config)
-      {:ok, parts} = EhKsef.Sessions.prepare_package(config, archive, encryption)
+      {:ok, package} = EhKsef.Sending.build_package(config, [invoice_xml, other_xml])
+      {:ok, sending} = EhKsef.Sending.open_batch(config, session, package)
 
-      {:ok, sending} =
-        EhKsef.Sessions.open_batch(config, session, archive, parts, encryption: encryption)
-
-      for {request, part} <- Enum.zip(sending.upload_requests, parts) do
-        :ok = EhKsef.Sessions.upload_part(config, request, part.content)
-      end
-
-      :ok = EhKsef.Sessions.close_batch(config, session, sending)
+      :ok = EhKsef.Sending.upload_parts(config, sending, package)
+      :ok = EhKsef.Sending.close(config, session, sending)
   """
-  @spec open_batch(EhKsef.Config.t(), Session.t(), binary(), [map()], keyword()) ::
-          {:ok, sending_session()} | {:error, EhKsef.Error.t()}
-  def open_batch(%EhKsef.Config{} = config, %Session{} = session, archive, parts, opts \\ []) do
+  @spec open_batch(EhKsef.Config.t(), Session.t(), Package.t(), keyword()) ::
+          {:ok, SendingSession.t()} | {:error, EhKsef.Error.t()}
+  def open_batch(
+        %EhKsef.Config{} = config,
+        %Session{} = session,
+        %Package{} = package,
+        opts \\ []
+      ) do
     form_code = Keyword.get(opts, :form_code, :fa3)
 
-    with :ok <- check_form_code(config, form_code),
-         {:ok, encryption} <- resolve_encryption(config, opts) do
-      metadata = EhKsef.Crypto.file_metadata(config, archive)
-
+    with :ok <- check_form_code(config, form_code) do
       body =
         EhKsef.Util.compact(%{
           "formCode" => form_code |> EhKsef.FormCode.new() |> EhKsef.FormCode.to_params(),
-          "batchFile" =>
-            EhKsef.Util.compact(%{
-              "fileSize" => metadata.size,
-              "fileHash" => metadata.hash,
-              "compressionType" => opts |> Keyword.get(:compression, :zip) |> compression(),
-              "fileParts" => Enum.map(parts, &part_params/1)
-            }),
-          "encryption" => Encryption.to_params(encryption),
+          "batchFile" => Package.to_params(package),
+          "encryption" => Encryption.to_params(package.encryption),
           "offlineMode" => Keyword.get(opts, :offline_mode)
         })
 
       "/sessions/batch"
       |> Request.post(access_token: session.access_token, body: {:json, body})
       |> EhKsef.HTTP.request(config)
-      |> decode_session(encryption)
+      |> decode_session(:batch, package.encryption)
+    end
+  end
+
+  @doc """
+  Uploads every part of a batch package to the URLs KSeF supplied.
+
+  Pairs each `EhKsef.Sending.UploadRequest` on the session with the
+  `EhKsef.Sending.Part` it was issued for, **by ordinal** rather than by list
+  position, and stops at the first failure. Pairing by position was left to callers
+  before, and a reordered list uploaded each part to the wrong URL — hashes then
+  mismatched with nothing to say why.
+
+  ## Examples
+
+      {:ok, sending} = EhKsef.Sending.open_batch(config, session, package)
+      :ok = EhKsef.Sending.upload_parts(config, sending, package)
+  """
+  @spec upload_parts(EhKsef.Config.t(), SendingSession.t(), Package.t()) ::
+          :ok | {:error, EhKsef.Error.t()}
+  def upload_parts(
+        %EhKsef.Config{} = config,
+        %SendingSession{} = sending,
+        %Package{} = package
+      ) do
+    with {:ok, pairs} <- pair_parts(sending.upload_requests, package.parts) do
+      Enum.reduce_while(pairs, :ok, &upload_pair(config, &1, &2))
+    end
+  end
+
+  @spec upload_pair(EhKsef.Config.t(), {UploadRequest.t(), Part.t()}, :ok) ::
+          {:cont, :ok} | {:halt, {:error, EhKsef.Error.t()}}
+  defp upload_pair(config, {request, part}, :ok) do
+    case upload_part(config, request, part.content) do
+      :ok -> {:cont, :ok}
+      {:error, _reason} = error -> {:halt, error}
     end
   end
 
   @doc """
   Uploads one part of a batch package to the presigned URL KSeF supplied.
 
-  The URL, method and headers all come from `open_batch/5`'s `:upload_requests`;
-  they are used verbatim, because the signature covers them.
+  The URL, method and headers all come from `open_batch/4`'s `:upload_requests`;
+  they are used verbatim, because the presigned signature covers them. Prefer
+  `upload_parts/3`, which pairs requests with parts for you.
 
   ## Examples
 
-      :ok = EhKsef.Sessions.upload_part(config, request, part_bytes)
+      :ok = EhKsef.Sending.upload_part(config, request, part.content)
   """
-  @spec upload_part(EhKsef.Config.t(), map(), binary()) :: :ok | {:error, EhKsef.Error.t()}
-  def upload_part(%EhKsef.Config{} = config, upload_request, content) do
-    headers =
-      upload_request
-      |> Map.get("headers", %{})
-      |> Enum.map(fn {name, value} -> {String.downcase(to_string(name)), to_string(value)} end)
-
+  @spec upload_part(EhKsef.Config.t(), UploadRequest.t(), binary()) ::
+          :ok | {:error, EhKsef.Error.t()}
+  def upload_part(%EhKsef.Config{} = config, %UploadRequest{} = request, content)
+      when is_binary(content) do
     %Request{
-      method: method(upload_request),
+      method: request.method,
       path: "/batch-part",
-      raw_url: Map.fetch!(upload_request, "url"),
-      headers: headers,
+      raw_url: request.url,
+      headers: request.headers,
       body: {:binary, content, "application/octet-stream"},
       idempotent?: false
     }
-    |> EhKsef.HTTP.request(config)
-    |> discard_body()
-  end
-
-  @doc """
-  Closes a batch session, which starts processing of the uploaded package.
-
-  Calls `POST /sessions/batch/{referenceNumber}/close`
-  ([docs](https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Wysylka-wsadowa/paths/~1sessions~1batch~1%7BreferenceNumber%7D~1close/post)).
-
-  ## Examples
-
-      :ok = EhKsef.Sessions.close_batch(config, session, sending)
-  """
-  @spec close_batch(
-          EhKsef.Config.t(),
-          Session.t(),
-          sending_session() | EhKsef.Types.reference_number()
-        ) ::
-          :ok | {:error, EhKsef.Error.t()}
-  def close_batch(config, session, sending_or_reference)
-
-  def close_batch(%EhKsef.Config{} = config, %Session{} = session, %{reference_number: reference}),
-    do: close_batch(config, session, reference)
-
-  def close_batch(%EhKsef.Config{} = config, %Session{} = session, reference)
-      when is_binary(reference) do
-    "/sessions/batch/#{reference}/close"
-    |> Request.post(access_token: session.access_token)
     |> EhKsef.HTTP.request(config)
     |> discard_body()
   end
@@ -323,9 +382,9 @@ defmodule EhKsef.Sessions do
 
   ## Examples
 
-      archive = EhKsef.Sessions.build_archive([invoice_xml, another_xml])
+      archive = EhKsef.Sending.build_archive([invoice_xml, another_xml])
 
-      archive = EhKsef.Sessions.build_archive(%{"FV-1.xml" => xml, "FV-2.xml" => other})
+      archive = EhKsef.Sending.build_archive(%{"FV-1.xml" => xml, "FV-2.xml" => other})
   """
   @spec build_archive([iodata()] | %{optional(String.t()) => iodata()}) :: binary()
   def build_archive(invoices) when is_list(invoices) do
@@ -347,7 +406,29 @@ defmodule EhKsef.Sessions do
   end
 
   @doc """
-  Splits a plaintext archive into parts and encrypts each one, ready for `open_batch/5`.
+  Builds a ZIP archive from invoices and prepares it for `open_batch/4`, in one step.
+
+  The usual front door for batch sending: `build_archive/1` followed by
+  `prepare_package/3`. Takes the same shapes `build_archive/1` does, and the same
+  options `prepare_package/3` does.
+
+  ## Examples
+
+      {:ok, package} = EhKsef.Sending.build_package(config, [invoice_xml, other_xml])
+
+      {:ok, package} =
+        EhKsef.Sending.build_package(config, %{"FV-1.xml" => xml, "FV-2.xml" => other})
+  """
+  @spec build_package(
+          EhKsef.Config.t(),
+          [iodata()] | %{optional(String.t()) => iodata()},
+          keyword()
+        ) :: {:ok, Package.t()} | {:error, EhKsef.Error.t()}
+  def build_package(%EhKsef.Config{} = config, invoices, opts \\ []),
+    do: prepare_package(config, build_archive(invoices), opts)
+
+  @doc """
+  Splits a plaintext archive into parts and encrypts each one, ready for `open_batch/4`.
 
   The protocol asks for two different things, which is easy to get wrong:
 
@@ -355,29 +436,49 @@ defmodule EhKsef.Sessions do
     * each `fileParts[]` entry describes the **encrypted** part that is uploaded.
 
   So the archive is split first and each part encrypted separately — not encrypted
-  whole and then split. This function returns both sets of metadata, and
-  `open_batch/5` puts each in its right place.
+  whole and then split, which would make the parts undecryptable on their own. The
+  returned `EhKsef.Sending.Package` holds both sets of metadata *and* the key, and
+  `open_batch/4` reads all three from it.
 
   Parts are capped at `EhKsef.Limits.batch_part_max_bytes/0`, measured before
   encryption; override with `:part_size`.
 
+  ## Options
+
+    * `:encryption` — a `EhKsef.Crypto.Encryption`. A fresh one is generated if
+      omitted, and returned on the package.
+    * `:part_size` — bytes per part, measured on the plaintext.
+    * `:compression` — how `archive` was compressed: `:zip` (default) or `:tar_gz`.
+
   ## Examples
 
-      {:ok, encryption} = EhKsef.Crypto.generate_encryption(config)
-      {:ok, parts} = EhKsef.Sessions.prepare_package(config, archive, encryption)
-
-      {:ok, sending} = EhKsef.Sessions.open_batch(config, session, archive, parts,
-                         encryption: encryption)
-
-      for {request, part} <- Enum.zip(sending.upload_requests, parts) do
-        :ok = EhKsef.Sessions.upload_part(config, request, part.content)
-      end
+      {:ok, package} = EhKsef.Sending.prepare_package(config, archive)
+      {:ok, sending} = EhKsef.Sending.open_batch(config, session, package)
+      :ok = EhKsef.Sending.upload_parts(config, sending, package)
   """
-  @spec prepare_package(EhKsef.Config.t(), binary(), Encryption.t(), keyword()) ::
-          {:ok, [map()]} | {:error, EhKsef.Error.t()}
-  def prepare_package(%EhKsef.Config{} = config, archive, %Encryption{} = encryption, opts \\ []) do
+  @spec prepare_package(EhKsef.Config.t(), binary(), keyword()) ::
+          {:ok, Package.t()} | {:error, EhKsef.Error.t()}
+  def prepare_package(%EhKsef.Config{} = config, archive, opts \\ []) when is_binary(archive) do
     size = Keyword.get(opts, :part_size, EhKsef.Limits.batch_part_max_bytes())
 
+    with {:ok, encryption} <- resolve_encryption(config, opts),
+         {:ok, parts} <- encrypt_parts(config, archive, encryption, size) do
+      metadata = EhKsef.Crypto.file_metadata(config, archive)
+
+      {:ok,
+       %Package{
+         encryption: encryption,
+         size: metadata.size,
+         hash: metadata.hash,
+         compression: Keyword.get(opts, :compression, :zip),
+         parts: parts
+       }}
+    end
+  end
+
+  @spec encrypt_parts(EhKsef.Config.t(), binary(), Encryption.t(), pos_integer()) ::
+          {:ok, [Part.t()]} | {:error, EhKsef.Error.t()}
+  defp encrypt_parts(config, archive, encryption, size) do
     archive
     |> chunk(size)
     |> Enum.with_index(1)
@@ -387,7 +488,7 @@ defmodule EhKsef.Sessions do
           encrypted = EhKsef.Crypto.file_metadata(config, ciphertext)
           plain = EhKsef.Crypto.file_metadata(config, plaintext)
 
-          part = %{
+          part = %Part{
             ordinal: ordinal,
             content: ciphertext,
             size: encrypted.size,
@@ -411,19 +512,20 @@ defmodule EhKsef.Sessions do
   @doc """
   Splits a binary into parts and reports each one's size and SHA-256.
 
-  A lower-level companion to `prepare_package/4`, for callers doing their own
+  A lower-level companion to `prepare_package/3`, for callers doing their own
   encryption. It does **not** encrypt, so the metadata it returns describes the
   bytes you passed in — pass already-encrypted parts, or the `fileParts` you
-  declare will not match what you upload.
+  declare will not match what you upload. The parts carry no plaintext metadata,
+  because there is no separate plaintext to describe.
 
   ## Examples
 
       iex> config = EhKsef.Config.new(environment: :test)
-      iex> [part] = EhKsef.Sessions.split_package(config, "hello")
-      iex> {part.ordinal, part.size}
-      {1, 5}
+      iex> [part] = EhKsef.Sending.split_package(config, "hello")
+      iex> {part.ordinal, part.size, part.plaintext_hash}
+      {1, 5, nil}
   """
-  @spec split_package(EhKsef.Config.t(), binary(), keyword()) :: [map()]
+  @spec split_package(EhKsef.Config.t(), binary(), keyword()) :: [Part.t()]
   def split_package(%EhKsef.Config{} = config, package, opts \\ []) do
     size = Keyword.get(opts, :part_size, EhKsef.Limits.batch_part_max_bytes())
 
@@ -433,7 +535,7 @@ defmodule EhKsef.Sessions do
     |> Enum.map(fn {content, ordinal} ->
       metadata = EhKsef.Crypto.file_metadata(config, content)
 
-      %{ordinal: ordinal, content: content, size: metadata.size, hash: metadata.hash}
+      %Part{ordinal: ordinal, content: content, size: metadata.size, hash: metadata.hash}
     end)
   end
 
@@ -445,26 +547,28 @@ defmodule EhKsef.Sessions do
 
   ## Examples
 
-      {:ok, info} = EhKsef.Sessions.status(config, session, sending)
+      {:ok, info} = EhKsef.Sending.status(config, session, sending)
       info.failed_invoice_count
   """
   @spec status(
           EhKsef.Config.t(),
           Session.t(),
-          sending_session() | EhKsef.Types.reference_number()
+          SendingSession.t() | EhKsef.Types.reference_number()
         ) ::
-          {:ok, SessionInfo.t()} | {:error, EhKsef.Error.t()}
+          {:ok, Status.t()} | {:error, EhKsef.Error.t()}
   def status(config, session, sending_or_reference)
 
-  def status(%EhKsef.Config{} = config, %Session{} = session, %{reference_number: reference}),
-    do: status(config, session, reference)
+  def status(%EhKsef.Config{} = config, %Session{} = session, %SendingSession{
+        reference_number: reference
+      }),
+      do: status(config, session, reference)
 
   def status(%EhKsef.Config{} = config, %Session{} = session, reference)
       when is_binary(reference) do
     "/sessions/#{reference}"
     |> Request.get(access_token: session.access_token)
     |> EhKsef.HTTP.request(config)
-    |> decode_with(&SessionInfo.from_api(&1, reference))
+    |> decode_with(&Status.from_api(&1, reference))
   end
 
   @doc """
@@ -480,21 +584,128 @@ defmodule EhKsef.Sessions do
 
   ## Examples
 
-      :ok = EhKsef.Sessions.close(config, session, sending)
-      {:ok, info} = EhKsef.Sessions.await(config, session, sending)
+      :ok = EhKsef.Sending.close(config, session, sending)
+      {:ok, info} = EhKsef.Sending.await(config, session, sending)
   """
   @spec await(
           EhKsef.Config.t(),
           Session.t(),
-          sending_session() | EhKsef.Types.reference_number(),
+          SendingSession.t() | EhKsef.Types.reference_number(),
           keyword()
         ) ::
-          {:ok, SessionInfo.t()} | {:error, EhKsef.Error.t()}
+          {:ok, Status.t()} | {:error, EhKsef.Error.t()}
   def await(%EhKsef.Config{} = config, %Session{} = session, sending, opts \\ []) do
     interval = Keyword.get(opts, :interval, @default_poll_interval)
     deadline = System.monotonic_time(:millisecond) + Keyword.get(opts, :timeout, @default_timeout)
 
     poll(config, session, sending, interval, deadline)
+  end
+
+  @doc """
+  Sends invoices through an interactive session and waits for the verdict on each.
+
+  The whole flow in one call: open a session, submit every invoice, close it, wait
+  for validation to finish, and fetch the collective UPO. Five steps in a specific
+  order — the UPO exists only after the close, and the KSeF numbers only after
+  validation — which is worth getting right once here rather than in every caller.
+
+  Returns a map with:
+
+    * `:accepted` / `:rejected` — one `EhKsef.Sending.InvoiceStatus` per invoice, split
+      by verdict. A session can close successfully with some invoices rejected, so
+      **check `:rejected` even on `{:ok, _}`**.
+    * `:upo` — the collective UPO XML, your proof of issue. Store the XML, not just
+      the parsed struct: the signature is what makes it evidence. `nil` if KSeF
+      produced none, which happens when nothing was accepted.
+    * `:status` — the final `EhKsef.Sending.Status`, with the counts KSeF reports.
+    * `:session` — the sending session, for fetching per-invoice UPO afterwards.
+
+  The session is closed even when sending or waiting fails, so a failure here does
+  not leave a session counting against the per-context cap.
+
+  ## Options
+
+  Takes `open_interactive/3`'s options, plus `await/4`'s `:interval` and `:timeout`.
+
+    * `:upo` — set `false` to skip fetching the collective UPO.
+
+  ## Examples
+
+      {:ok, result} = EhKsef.Sending.send_all(config, session, [invoice_xml])
+
+      case result.rejected do
+        [] -> {:ok, Enum.map(result.accepted, & &1.ksef_number)}
+        rejected -> {:error, Enum.flat_map(rejected, & &1.errors)}
+      end
+  """
+  @spec send_all(EhKsef.Config.t(), Session.t(), [iodata()], keyword()) ::
+          {:ok, result()} | {:error, EhKsef.Error.t()}
+  def send_all(%EhKsef.Config{} = config, %Session{} = session, invoices, opts \\ [])
+      when is_list(invoices) do
+    with {:ok, sending} <- open_interactive(config, session, opts) do
+      # The close has to happen whatever the sends did: an abandoned session holds a
+      # slot until it expires, and without a close there is never a UPO.
+      result = submit_all(config, session, sending, invoices, opts)
+      closed = close(config, session, sending)
+
+      case {result, closed} do
+        {:ok, :ok} -> collect(config, session, sending, opts)
+        {{:error, _reason} = error, _closed} -> error
+        {:ok, {:error, _reason} = error} -> error
+      end
+    end
+  end
+
+  @spec submit_all(
+          EhKsef.Config.t(),
+          Session.t(),
+          SendingSession.t(),
+          [iodata()],
+          keyword()
+        ) :: :ok | {:error, EhKsef.Error.t()}
+  defp submit_all(config, session, sending, invoices, opts) do
+    send_opts = Keyword.take(opts, [:offline_mode, :hash_of_corrected_invoice])
+
+    Enum.reduce_while(invoices, :ok, fn invoice, :ok ->
+      case send_invoice(config, session, sending, invoice, send_opts) do
+        {:ok, _submitted} -> {:cont, :ok}
+        {:error, _reason} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  @spec collect(EhKsef.Config.t(), Session.t(), SendingSession.t(), keyword()) ::
+          {:ok, result()} | {:error, EhKsef.Error.t()}
+  defp collect(config, session, sending, opts) do
+    with {:ok, status} <- await(config, session, sending, opts),
+         {:ok, statuses} <- invoices(config, session, sending),
+         {:ok, upo} <- collective_upo(config, session, sending, status, opts) do
+      {accepted, rejected} = Enum.split_with(statuses, &InvoiceStatus.accepted?/1)
+
+      {:ok,
+       %{
+         session: sending,
+         status: status,
+         accepted: accepted,
+         rejected: rejected,
+         upo: upo
+       }}
+    end
+  end
+
+  @spec collective_upo(
+          EhKsef.Config.t(),
+          Session.t(),
+          SendingSession.t(),
+          Status.t(),
+          keyword()
+        ) :: {:ok, binary() | nil} | {:error, EhKsef.Error.t()}
+  defp collective_upo(config, session, sending, status, opts) do
+    case {Keyword.get(opts, :upo, true), status.upo_reference_numbers} do
+      {false, _references} -> {:ok, nil}
+      {true, []} -> {:ok, nil}
+      {true, [reference | _rest]} -> session_upo(config, session, sending, reference)
+    end
   end
 
   @doc """
@@ -513,13 +724,13 @@ defmodule EhKsef.Sessions do
 
   ## Examples
 
-      {:ok, statuses} = EhKsef.Sessions.invoices(config, session, sending, failed_only: true)
+      {:ok, statuses} = EhKsef.Sending.invoices(config, session, sending, failed_only: true)
       Enum.map(statuses, & &1.errors)
   """
   @spec invoices(
           EhKsef.Config.t(),
           Session.t(),
-          sending_session() | EhKsef.Types.reference_number(),
+          SendingSession.t() | EhKsef.Types.reference_number(),
           keyword()
         ) ::
           {:ok, [InvoiceStatus.t()]} | {:error, EhKsef.Error.t()}
@@ -528,7 +739,7 @@ defmodule EhKsef.Sessions do
   def invoices(
         %EhKsef.Config{} = config,
         %Session{} = session,
-        %{reference_number: reference},
+        %SendingSession{reference_number: reference},
         opts
       ),
       do: invoices(config, session, reference, opts)
@@ -556,13 +767,13 @@ defmodule EhKsef.Sessions do
 
   ## Examples
 
-      {:ok, status} = EhKsef.Sessions.invoice_status(config, session, sending, "20260901-EI-ABC")
-      if EhKsef.Sessions.InvoiceStatus.accepted?(status), do: status.ksef_number
+      {:ok, status} = EhKsef.Sending.invoice_status(config, session, sending, "20260901-EI-ABC")
+      if EhKsef.Sending.InvoiceStatus.accepted?(status), do: status.ksef_number
   """
   @spec invoice_status(
           EhKsef.Config.t(),
           Session.t(),
-          sending_session() | EhKsef.Types.reference_number(),
+          SendingSession.t() | EhKsef.Types.reference_number(),
           EhKsef.Types.reference_number()
         ) :: {:ok, InvoiceStatus.t()} | {:error, EhKsef.Error.t()}
   def invoice_status(config, session, sending_or_reference, invoice_reference)
@@ -570,7 +781,7 @@ defmodule EhKsef.Sessions do
   def invoice_status(
         %EhKsef.Config{} = config,
         %Session{} = s,
-        %{reference_number: ref},
+        %SendingSession{reference_number: ref},
         invoice
       ),
       do: invoice_status(config, s, ref, invoice)
@@ -599,20 +810,26 @@ defmodule EhKsef.Sessions do
 
   ## Examples
 
-      {:ok, xml} = EhKsef.Sessions.invoice_upo(config, session, sending, ksef_number, by: :ksef_number)
+      {:ok, xml} = EhKsef.Sending.invoice_upo(config, session, sending, ksef_number, by: :ksef_number)
       {:ok, upo} = EhKsef.UPO.parse(xml)
   """
   @spec invoice_upo(
           EhKsef.Config.t(),
           Session.t(),
-          sending_session() | EhKsef.Types.reference_number(),
+          SendingSession.t() | EhKsef.Types.reference_number(),
           String.t(),
           keyword()
         ) :: {:ok, binary()} | {:error, EhKsef.Error.t()}
   def invoice_upo(config, session, sending_or_reference, identifier, opts \\ [])
 
-  def invoice_upo(%EhKsef.Config{} = config, %Session{} = s, %{reference_number: ref}, id, opts),
-    do: invoice_upo(config, s, ref, id, opts)
+  def invoice_upo(
+        %EhKsef.Config{} = config,
+        %Session{} = s,
+        %SendingSession{reference_number: ref},
+        id,
+        opts
+      ),
+      do: invoice_upo(config, s, ref, id, opts)
 
   def invoice_upo(%EhKsef.Config{} = config, %Session{} = session, reference, identifier, opts)
       when is_binary(reference) do
@@ -636,19 +853,24 @@ defmodule EhKsef.Sessions do
 
   ## Examples
 
-      {:ok, info} = EhKsef.Sessions.await(config, session, sending)
-      {:ok, xml} = EhKsef.Sessions.session_upo(config, session, sending, hd(info.upo_reference_numbers))
+      {:ok, info} = EhKsef.Sending.await(config, session, sending)
+      {:ok, xml} = EhKsef.Sending.session_upo(config, session, sending, hd(info.upo_reference_numbers))
   """
   @spec session_upo(
           EhKsef.Config.t(),
           Session.t(),
-          sending_session() | EhKsef.Types.reference_number(),
+          SendingSession.t() | EhKsef.Types.reference_number(),
           EhKsef.Types.reference_number()
         ) :: {:ok, binary()} | {:error, EhKsef.Error.t()}
   def session_upo(config, session, sending_or_reference, upo_reference)
 
-  def session_upo(%EhKsef.Config{} = config, %Session{} = s, %{reference_number: ref}, upo),
-    do: session_upo(config, s, ref, upo)
+  def session_upo(
+        %EhKsef.Config{} = config,
+        %Session{} = s,
+        %SendingSession{reference_number: ref},
+        upo
+      ),
+      do: session_upo(config, s, ref, upo)
 
   def session_upo(%EhKsef.Config{} = config, %Session{} = session, reference, upo)
       when is_binary(reference) do
@@ -663,7 +885,7 @@ defmodule EhKsef.Sessions do
 
   ## Examples
 
-      {:ok, body} = EhKsef.Sessions.list(config, session, page_size: 10)
+      {:ok, body} = EhKsef.Sending.list(config, session, page_size: 10)
   """
   @spec list(EhKsef.Config.t(), Session.t(), keyword()) ::
           {:ok, map()} | {:error, EhKsef.Error.t()}
@@ -722,36 +944,72 @@ defmodule EhKsef.Sessions do
     end
   end
 
-  @spec decode_session({:ok, Response.t()} | {:error, EhKsef.Error.t()}, Encryption.t()) ::
-          {:ok, sending_session()} | {:error, EhKsef.Error.t()}
-  defp decode_session({:ok, %Response{status: status, body: body}}, encryption)
-       when status in 200..299 and is_map(body) do
-    case body["referenceNumber"] do
-      reference when is_binary(reference) ->
-        {:ok,
-         %{
-           reference_number: reference,
-           valid_until: EhKsef.Util.parse_datetime(body["validUntil"]),
-           encryption: encryption,
-           upload_requests: Map.get(body, "partUploadRequests", [])
-         }}
+  @spec decode_session(
+          {:ok, Response.t()} | {:error, EhKsef.Error.t()},
+          SendingSession.mode(),
+          Encryption.t()
+        ) :: {:ok, SendingSession.t()} | {:error, EhKsef.Error.t()}
+  defp decode_session({:ok, %Response{status: status, body: body}}, mode, encryption)
+       when status in 200..299 and is_map(body),
+       do: SendingSession.from_api(body, mode, encryption)
 
-      _missing ->
-        {:error,
-         EhKsef.Error.new(:api, "the session response has no `referenceNumber`", raw: body)}
+  defp decode_session({:ok, %Response{} = response}, _mode, _encryption),
+    do: {:error, EhKsef.Error.from_response(response.status, response.body, response.headers)}
+
+  defp decode_session({:error, _reason} = error, _mode, _encryption), do: error
+
+  # KSeF closes the two session kinds at different paths, which is the only reason
+  # the mode has to be carried around at all.
+  @spec segment(SendingSession.mode()) :: String.t()
+  defp segment(:interactive), do: "online"
+  defp segment(:batch), do: "batch"
+
+  # Pairing by ordinal rather than by position: a caller-visible Enum.zip/2 of two
+  # lists that only happen to be in the same order is a silent wrong-URL upload.
+  @spec pair_parts([UploadRequest.t()], [Part.t()]) ::
+          {:ok, [{UploadRequest.t(), Part.t()}]} | {:error, EhKsef.Error.t()}
+  defp pair_parts(requests, parts) when length(requests) == length(parts) do
+    by_ordinal = Map.new(parts, &{&1.ordinal, &1})
+
+    requests
+    |> Enum.with_index(1)
+    |> Enum.reduce_while({:ok, []}, fn {request, position}, {:ok, acc} ->
+      # KSeF does not always echo the ordinal; fall back to declaration order, which
+      # is the order the parts were declared in.
+      case Map.fetch(by_ordinal, request.ordinal || position) do
+        {:ok, part} ->
+          {:cont, {:ok, [{request, part} | acc]}}
+
+        :error ->
+          {:halt,
+           {:error,
+            EhKsef.Error.new(
+              :validation,
+              "KSeF returned an upload request for part #{inspect(request.ordinal || position)}, " <>
+                "which the package does not contain"
+            )}}
+      end
+    end)
+    |> case do
+      {:ok, pairs} -> {:ok, Enum.reverse(pairs)}
+      error -> error
     end
   end
 
-  defp decode_session({:ok, %Response{} = response}, _encryption),
-    do: {:error, EhKsef.Error.from_response(response.status, response.body, response.headers)}
-
-  defp decode_session({:error, _reason} = error, _encryption), do: error
+  defp pair_parts(requests, parts) do
+    {:error,
+     EhKsef.Error.new(
+       :validation,
+       "KSeF issued #{length(requests)} upload requests for a package of " <>
+         "#{length(parts)} parts. Open the batch session with the same package you upload."
+     )}
+  end
 
   @spec poll(EhKsef.Config.t(), Session.t(), term(), pos_integer(), integer()) ::
-          {:ok, SessionInfo.t()} | {:error, EhKsef.Error.t()}
+          {:ok, Status.t()} | {:error, EhKsef.Error.t()}
   defp poll(config, session, sending, interval, deadline) do
     with {:ok, info} <- status(config, session, sending) do
-      if SessionInfo.finished?(info) do
+      if Status.finished?(info) do
         {:ok, info}
       else
         wait(config, session, sending, interval, deadline, info)
@@ -759,8 +1017,8 @@ defmodule EhKsef.Sessions do
     end
   end
 
-  @spec wait(EhKsef.Config.t(), Session.t(), term(), pos_integer(), integer(), SessionInfo.t()) ::
-          {:ok, SessionInfo.t()} | {:error, EhKsef.Error.t()}
+  @spec wait(EhKsef.Config.t(), Session.t(), term(), pos_integer(), integer(), Status.t()) ::
+          {:ok, Status.t()} | {:error, EhKsef.Error.t()}
   defp wait(config, session, sending, interval, deadline, info) do
     remaining = deadline - System.monotonic_time(:millisecond)
 
@@ -769,7 +1027,7 @@ defmodule EhKsef.Sessions do
        EhKsef.Error.new(
          :timeout,
          "session #{info.reference_number} was still processing when the timeout elapsed; " <>
-           "it may yet finish — poll EhKsef.Sessions.status/3",
+           "it may yet finish — poll EhKsef.Sending.status/3",
          reference_number: info.reference_number
        )}
     else
@@ -817,22 +1075,6 @@ defmodule EhKsef.Sessions do
     end
   end
 
-  @spec part_params(map()) :: map()
-  defp part_params(part),
-    do: %{
-      "ordinalNumber" => part.ordinal,
-      "fileSize" => part.size,
-      "fileHash" => part.hash
-    }
-
-  @spec method(map()) :: EhKsef.HTTP.Request.method()
-  defp method(upload_request) do
-    case upload_request |> Map.get("method", "PUT") |> String.upcase() do
-      "POST" -> :post
-      _put -> :put
-    end
-  end
-
   @spec chunk(binary(), pos_integer()) :: [binary()]
   # Nothing to upload means no parts to declare; a zero-byte part would be
   # rejected by KSeF.
@@ -843,10 +1085,6 @@ defmodule EhKsef.Sessions do
     <<head::binary-size(size), rest::binary>> = binary
     [head | chunk(rest, size)]
   end
-
-  @spec compression(EhKsef.Types.compression()) :: String.t()
-  defp compression(:zip), do: "Zip"
-  defp compression(:tar_gz), do: "TarGz"
 
   @spec decode_with({:ok, Response.t()} | {:error, EhKsef.Error.t()}, (map() -> term())) :: term()
   defp decode_with({:ok, %Response{status: status, body: body}}, decoder)

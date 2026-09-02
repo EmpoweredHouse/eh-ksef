@@ -31,35 +31,26 @@ defmodule EhKsef.BatchIntegrationTest do
           {"#{number_to_name(number)}.xml", sample_invoice(nip, number: number)}
         end)
 
-      archive = Sessions.build_archive(invoices)
-      assert byte_size(archive) > 0
-
-      # A fresh key per session, as the Ministry of Finance recommends.
-      assert {:ok, encryption} = EhKsef.Crypto.generate_encryption(config)
-
       # Deliberately small parts, so the multi-part path is exercised rather than
-      # the trivial single-part one.
-      assert {:ok, parts} =
-               Sessions.prepare_package(config, archive, encryption, part_size: 512)
+      # the trivial single-part one. The key is generated for us and comes back on
+      # the package, alongside the parts it encrypted.
+      assert {:ok, package} = Sending.build_package(config, invoices, part_size: 512)
 
-      assert length(parts) > 1
+      assert package.size > 0
+      assert length(package.parts) > 1
 
-      assert {:ok, sending} =
-               Sessions.open_batch(config, session, archive, parts, encryption: encryption)
+      assert {:ok, sending} = Sending.open_batch(config, session, package)
 
       assert is_binary(sending.reference_number)
-      assert length(sending.upload_requests) == length(parts)
+      assert sending.mode == :batch
+      assert length(sending.upload_requests) == length(package.parts)
 
-      # KSeF issues one presigned URL per declared part, in ordinal order.
-      for {request, part} <- Enum.zip(sending.upload_requests, parts) do
-        assert :ok = Sessions.upload_part(config, request, part.content)
-      end
-
-      assert :ok = Sessions.close_batch(config, session, sending)
+      assert :ok = Sending.upload_parts(config, sending, package)
+      assert :ok = Sending.close(config, session, sending)
 
       info =
         await!(
-          fn -> Sessions.status(config, session, sending) end,
+          fn -> Sending.status(config, session, sending) end,
           fn info -> info.status_code >= 200 end,
           timeout: :timer.minutes(8),
           interval: 5_000
@@ -69,7 +60,7 @@ defmodule EhKsef.BatchIntegrationTest do
              "batch session failed: #{info.status_code} #{info.status_description}"
 
       # Every invoice in the archive must come back with a KSeF number.
-      assert {:ok, accepted} = Sessions.invoices(config, session, sending)
+      assert {:ok, accepted} = Sending.invoices(config, session, sending)
       assert length(accepted) == length(numbers)
 
       returned = accepted |> Enum.map(& &1.invoice_number) |> Enum.sort()
@@ -86,7 +77,7 @@ defmodule EhKsef.BatchIntegrationTest do
       upo_xml =
         await!(
           fn ->
-            case Sessions.session_upo(config, session, sending, hd(info.upo_reference_numbers)) do
+            case Sending.session_upo(config, session, sending, hd(info.upo_reference_numbers)) do
               {:ok, xml} -> {:ok, xml}
               {:error, %Error{kind: :not_found}} -> {:ok, nil}
               other -> other
@@ -106,21 +97,18 @@ defmodule EhKsef.BatchIntegrationTest do
     end
 
     test "a single-part archive works too", %{config: config, session: session, nip: nip} do
-      archive = Sessions.build_archive([sample_invoice(nip)])
+      assert {:ok, %{parts: [_part]} = package} =
+               Sending.build_package(config, [sample_invoice(nip)])
 
-      assert {:ok, encryption} = EhKsef.Crypto.generate_encryption(config)
-      assert {:ok, [part] = parts} = Sessions.prepare_package(config, archive, encryption)
+      assert {:ok, sending} = Sending.open_batch(config, session, package)
 
-      assert {:ok, sending} =
-               Sessions.open_batch(config, session, archive, parts, encryption: encryption)
-
-      assert [request] = sending.upload_requests
-      assert :ok = Sessions.upload_part(config, request, part.content)
-      assert :ok = Sessions.close_batch(config, session, sending)
+      assert [_request] = sending.upload_requests
+      assert :ok = Sending.upload_parts(config, sending, package)
+      assert :ok = Sending.close(config, session, sending)
 
       info =
         await!(
-          fn -> Sessions.status(config, session, sending) end,
+          fn -> Sending.status(config, session, sending) end,
           fn info -> info.status_code >= 200 end,
           timeout: :timer.minutes(8),
           interval: 5_000
@@ -135,14 +123,13 @@ defmodule EhKsef.BatchIntegrationTest do
     test "declaring a hash that does not match the upload is refused",
          %{config: config, session: session, nip: nip} do
       # This is the check that makes the plaintext/ciphertext distinction matter.
-      archive = Sessions.build_archive([sample_invoice(nip)])
-
-      assert {:ok, encryption} = EhKsef.Crypto.generate_encryption(config)
-      assert {:ok, [part]} = Sessions.prepare_package(config, archive, encryption)
+      assert {:ok, %{parts: [part]} = package} =
+               Sending.build_package(config, [sample_invoice(nip)])
 
       tampered = %{part | hash: EhKsef.Crypto.file_metadata(config, "something else").hash}
+      tampered_package = %{package | parts: [tampered]}
 
-      case Sessions.open_batch(config, session, archive, [tampered], encryption: encryption) do
+      case Sending.open_batch(config, session, tampered_package) do
         {:error, %Error{}} ->
           # Rejected at declaration time.
           :ok
@@ -150,9 +137,8 @@ defmodule EhKsef.BatchIntegrationTest do
         {:ok, sending} ->
           # Or accepted now and rejected once the bytes arrive; either is correct
           # behaviour on KSeF's side, and both mean the hash is really checked.
-          [request] = sending.upload_requests
-          upload = Sessions.upload_part(config, request, part.content)
-          closed = Sessions.close_batch(config, session, sending)
+          upload = Sending.upload_parts(config, sending, package)
+          closed = Sending.close(config, session, sending)
 
           assert match?({:error, %Error{}}, upload) or match?({:error, %Error{}}, closed) or
                    session_failed?(config, session, sending),
@@ -164,7 +150,7 @@ defmodule EhKsef.BatchIntegrationTest do
   defp session_failed?(config, session, sending) do
     info =
       await!(
-        fn -> Sessions.status(config, session, sending) end,
+        fn -> Sending.status(config, session, sending) end,
         fn info -> info.status_code >= 200 end,
         timeout: :timer.minutes(3),
         interval: 5_000

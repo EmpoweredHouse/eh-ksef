@@ -14,7 +14,7 @@ defmodule EhKsef.KeyStore.API do
   When KSeF rejects a `publicKeyId` you sent, the key was rotated after you cached
   it. Call `EhKsef.KeyStore.refresh/1` and retry:
 
-      case EhKsef.Sessions.open_online(config, session, encryption: encryption) do
+      case EhKsef.Sending.open_interactive(config, session, encryption: encryption) do
         {:error, %EhKsef.Error{code: 21_161}} ->
           EhKsef.KeyStore.refresh(config)
           # re-generate the encryption with the new key, then retry
