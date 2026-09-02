@@ -57,6 +57,11 @@ Run `mix precommit` before claiming a change is done. It is exactly what CI runs
 - **`EhKsef.Config` is the first argument of every function.** No global state, no
   application env for anything a caller might vary. Two configs for two environments
   must work side by side in one VM.
+  - One documented exception: `config :eh_ksef, fa_schema: path`, read by
+    `EhKsef.Invoice.Builder.validate/2`. That function talks to no server and takes no
+    config, so there is nowhere else to hang a path, and the XSD is a deployment
+    resource rather than a per-request choice. `schema:` per call always wins. Do not
+    generalize this to anything that reaches the network.
 - **Return `{:ok, value}` or `{:error, %EhKsef.Error{}}`.** Never a bare `:error`, a
   string reason, or a raw HTTP response. `EhKsef.Error.kind` is what callers match on —
   add a kind rather than overloading `:api`.

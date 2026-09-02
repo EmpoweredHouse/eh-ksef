@@ -56,6 +56,19 @@ counts against the per-context limit until it expires.
 `send_invoice/5` returning `{:ok, _}` means KSeF accepted the document *for
 processing*. Validation happens asynchronously and can reject it minutes later.
 
+Some of that wait is avoidable. KSeF checks the document against the FA XSD, and so can
+you, before sending:
+
+```elixir
+:ok = EhKsef.Invoice.Builder.validate(xml, schema: "priv/schemas/FA3.xsd")
+```
+
+A schema error caught here names the element — `Faktura/Fa/P_2: missing mandatory
+element` — instead of arriving later as status 450, "błąd weryfikacji semantyki
+dokumentu faktury". The XSD is not bundled; see `EhKsef.Invoice.Builder.validate/2`.
+It does not replace the asynchronous check, which also applies rules no schema
+expresses.
+
 ```elixir
 {:ok, statuses} = EhKsef.Sending.invoices(config, session, sending)
 

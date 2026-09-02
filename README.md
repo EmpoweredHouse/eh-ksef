@@ -280,6 +280,17 @@ amounts** — rounding an invoice total through a float is how a penny goes miss
 FA(3) has hundreds of optional elements and this covers the common path; for anything
 else, generate the XML yourself.
 
+Whichever way the XML is produced, check it against the schema before sending. KSeF
+validates *after* accepting the document, so a schema error comes back minutes later
+as a rejected invoice rather than as a failed request:
+
+```elixir
+:ok = EhKsef.Invoice.Builder.validate(xml, schema: "priv/schemas/FA3.xsd")
+```
+
+Errors name the element: `Faktura/Fa/P_2: missing mandatory element`. The XSD is not
+bundled — see [Configuration](#configuration).
+
 ## KSeF tokens
 
 A token authenticates without a signature, which suits unattended integrations.
@@ -445,6 +456,19 @@ EhKsef.Config.new(
 Retries only ever apply to idempotent requests. Authentication, token redemption and
 token refresh are never retried, because each consumes single-use state and a retry
 can destroy a session you already hold.
+
+One setting lives outside `EhKsef.Config`, because the function that uses it —
+`EhKsef.Invoice.Builder.validate/2` — talks to no server and takes no config:
+
+```elixir
+config :eh_ksef, fa_schema: "priv/schemas/schemat_FA(3)_v1-0E.xsd"
+```
+
+The FA XSD is deliberately **not** bundled. It is a ~450 KB government file on its own
+release cycle, and shipping a copy would hand a stale schema to anyone who upgrades
+this package without changing their invoices. Take it from the
+[Ministry of Finance repository](https://github.com/CIRFMF/ksef-docs/tree/main/faktury/schemy/FA)
+and either set it here or pass `schema:` per call.
 
 ## Testing
 
