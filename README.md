@@ -261,6 +261,45 @@ amounts** — rounding an invoice total through a float is how a penny goes miss
 FA(3) has hundreds of optional elements and this covers the common path; for anything
 else, generate the XML yourself.
 
+## KSeF tokens
+
+A token authenticates without a signature, which suits unattended integrations.
+It carries a fixed set of permissions and is returned **exactly once** — there is
+no endpoint that reads the secret back.
+
+```elixir
+{:ok, generated} =
+  EhKsef.Tokens.generate(config, session,
+    permissions: [:invoice_read, :invoice_write],
+    description: "Nightly invoice sync"
+  )
+
+# Store it now; `list/3` and `status/3` return metadata only.
+MyApp.Vault.put("ksef_token", generated.token)
+
+# A fresh token is :pending and is refused until KSeF activates it.
+{:ok, token} = EhKsef.Tokens.await(config, session, generated)
+true = EhKsef.Tokens.Token.usable?(token)
+
+credential = EhKsef.Tokens.Generated.to_credential(generated, nip: nip)
+{:ok, session} = EhKsef.Auth.authenticate(config, credential)
+```
+
+Listing pages with a continuation token, and revocation is permanent:
+
+```elixir
+{:ok, page} = EhKsef.Tokens.list(config, session, status: :active)
+:ok = EhKsef.Tokens.revoke(config, session, generated.reference_number)
+```
+
+The secret is redacted from `inspect/2`, so it will not surface in a log line or
+crash dump by accident.
+
+> The Ministry's guide states that generating a token requires signature
+> authentication. Measured against TEST, that is **not** enforced: a token
+> carrying `:credentials_manage` can create another. Treat it as intended policy,
+> not a security boundary.
+
 ## QR codes and offline invoicing
 
 An invoice that reaches its recipient outside KSeF — a PDF, a printout — carries a
@@ -466,7 +505,6 @@ Of the 59 endpoints in KSeF API v2, **34** are implemented:
 | Sending invoices, UPO | ✅ complete |
 | Public keys | ✅ complete |
 | Permissions (`/permissions/*`) | ⏳ planned |
-| KSeF token management (`/tokens`) | ⏳ planned |
 | Peppol, rate limits, offline QR codes | ⏳ planned |
 
 `mix eh_ksef.check_endpoints` diffs what is implemented against the bundled

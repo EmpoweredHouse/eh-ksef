@@ -59,7 +59,9 @@ defmodule EhKsef.Invoices do
   ## Options
 
     * `:page_offset` — zero-based. Default `0`.
-    * `:page_size` — up to 100 (`EhKsef.Limits.metadata_page_max_size/0`). Default `100`.
+    * `:page_size` — between 10 and 250; see `EhKsef.Limits.page_size_max/1`.
+      KSeF refuses anything outside that range with an opaque code 21405, so it is
+      checked here first.
     * `:sort_order` — `:asc` (default) or `:desc`. Use `:asc` for incremental sync.
 
   ## Examples
@@ -73,23 +75,8 @@ defmodule EhKsef.Invoices do
     filters = Query.new(filters)
     page_size = Keyword.get(opts, :page_size, @default_page_size)
 
-    with :ok <- check_page_size(page_size) do
+    with :ok <- EhKsef.Limits.check_page_size(page_size, :invoice_metadata) do
       do_query_metadata(config, session, filters, opts, page_size)
-    end
-  end
-
-  @spec check_page_size(integer()) :: :ok | {:error, EhKsef.Error.t()}
-  defp check_page_size(page_size) do
-    max = EhKsef.Limits.metadata_page_max_size()
-
-    if page_size in 1..max do
-      :ok
-    else
-      {:error,
-       EhKsef.Error.new(
-         :validation,
-         "page_size must be between 1 and #{max}, got #{page_size}"
-       )}
     end
   end
 

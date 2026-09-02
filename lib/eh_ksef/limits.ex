@@ -33,7 +33,18 @@ defmodule EhKsef.Limits do
 
   # --- Fetching invoices ----------------------------------------------------
 
-  @metadata_page_max_size 100
+  # `pageSize` has a *minimum* as well as a maximum, and the maximum differs per
+  # endpoint — read out of the bundled specification rather than assumed. KSeF
+  # refuses anything outside the range with code 21405, "Żądanie jest
+  # nieprawidłowe", which says nothing about which parameter was wrong.
+  @page_size_min 10
+  @page_size_maxima %{
+    invoice_metadata: 250,
+    sessions: 1000,
+    auth_sessions: 100,
+    tokens: 100,
+    certificates: 50
+  }
   @query_result_cap 10_000
   @export_invoice_cap 10_000
   @export_size_cap_bytes 1024 * 1024 * 1024
@@ -105,15 +116,84 @@ defmodule EhKsef.Limits do
   def batch_part_max_bytes, do: @batch_part_max_bytes
 
   @doc """
-  Largest `pageSize` accepted by `POST /invoices/query/metadata`.
+  Smallest `pageSize` any paged endpoint accepts.
+
+  Not 1: KSeF rejects a smaller page with code 21405 on every paged endpoint.
 
   ## Examples
 
-      iex> EhKsef.Limits.metadata_page_max_size()
-      100
+      iex> EhKsef.Limits.page_size_min()
+      10
   """
-  @spec metadata_page_max_size() :: pos_integer()
-  def metadata_page_max_size, do: @metadata_page_max_size
+  @spec page_size_min() :: pos_integer()
+  def page_size_min, do: @page_size_min
+
+  @doc """
+  Largest `pageSize` an endpoint accepts, which differs per endpoint.
+
+  | Endpoint group | Maximum |
+  | --- | --- |
+  | `:invoice_metadata` — `POST /invoices/query/metadata` | 250 |
+  | `:sessions` — `GET /sessions` | 1000 |
+  | `:auth_sessions` — `GET /auth/sessions` | 100 |
+  | `:tokens` — `GET /tokens` | 100 |
+  | `:certificates` — `POST /certificates/query` | 50 |
+
+  ## Examples
+
+      iex> EhKsef.Limits.page_size_max(:invoice_metadata)
+      250
+
+      iex> EhKsef.Limits.page_size_max(:certificates)
+      50
+  """
+  @spec page_size_max(atom()) :: pos_integer()
+  def page_size_max(group) when is_map_key(@page_size_maxima, group),
+    do: Map.fetch!(@page_size_maxima, group)
+
+  @doc """
+  Validates a `pageSize` for an endpoint group, so a bad value fails here rather
+  than as an opaque 21405 from KSeF.
+
+  `nil` is allowed and means "let KSeF apply its default of 10".
+
+  ## Examples
+
+      iex> EhKsef.Limits.check_page_size(50, :invoice_metadata)
+      :ok
+
+      iex> EhKsef.Limits.check_page_size(nil, :tokens)
+      :ok
+
+      iex> {:error, error} = EhKsef.Limits.check_page_size(5, :tokens)
+      iex> error.message
+      "page_size must be between 10 and 100, got 5"
+
+      iex> {:error, error} = EhKsef.Limits.check_page_size(200, :certificates)
+      iex> error.message
+      "page_size must be between 10 and 50, got 200"
+  """
+  @spec check_page_size(integer() | nil, atom()) :: :ok | {:error, EhKsef.Error.t()}
+  def check_page_size(nil, _group), do: :ok
+
+  def check_page_size(page_size, group) when is_integer(page_size) do
+    max = page_size_max(group)
+
+    if page_size >= @page_size_min and page_size <= max do
+      :ok
+    else
+      {:error,
+       EhKsef.Error.new(
+         :validation,
+         "page_size must be between #{@page_size_min} and #{max}, got #{page_size}"
+       )}
+    end
+  end
+
+  def check_page_size(page_size, _group),
+    do:
+      {:error,
+       EhKsef.Error.new(:validation, "page_size must be an integer, got #{inspect(page_size)}")}
 
   @doc """
   Hard cap on records returned for one set of query filters.

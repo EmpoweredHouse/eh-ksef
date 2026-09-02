@@ -107,16 +107,29 @@ defmodule EhKsef.InvoicesTest do
       _ = ctx
     end
 
-    test "rejects a page size above the cap before making a request", ctx do
-      # KSeF caps pageSize at 100; sending more is rejected remotely, which costs
-      # a request and returns a Polish error message.
+    test "rejects a page size outside the documented range", ctx do
+      # pageSize on this endpoint is 10..250. KSeF refuses anything else with an
+      # opaque code 21405 that names no parameter, so it is checked locally.
       assert {:error, %EhKsef.Error{kind: :validation, message: message}} =
                Invoices.query_metadata(ctx.config, ctx.session, ctx.filters, page_size: 5_000)
 
-      assert message =~ "between 1 and 100"
+      assert message =~ "between 10 and 250"
+
+      # Below the minimum is just as invalid as above the maximum — a bound that
+      # is easy to get wrong, since most APIs allow 1.
+      assert {:error, %EhKsef.Error{kind: :validation}} =
+               Invoices.query_metadata(ctx.config, ctx.session, ctx.filters, page_size: 5)
 
       assert {:error, %EhKsef.Error{kind: :validation}} =
                Invoices.query_metadata(ctx.config, ctx.session, ctx.filters, page_size: 0)
+    end
+
+    test "accepts a page size the old validation wrongly rejected", ctx do
+      # 101..250 is valid on this endpoint; an earlier cap of 100 refused it.
+      stub_json(%{"invoices" => [], "hasMore" => false})
+
+      assert {:ok, _page} =
+               Invoices.query_metadata(ctx.config, ctx.session, ctx.filters, page_size: 250)
     end
 
     test "rejects invalid filters before making a request", ctx do
