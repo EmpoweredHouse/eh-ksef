@@ -19,6 +19,21 @@ absent:
 | `xmlsec1` | Independently verifying our XAdES signatures | `brew install libxmlsec1` / `apt-get install xmlsec1` |
 | `openssl` | Independently verifying our PKCS#10 requests | usually present |
 
+### Browsing the service's own API
+
+`.claude/launch.json` starts the headless service with the reference page turned on, so
+`http://localhost:4000/docs` renders the contract this repository publishes. It fills in
+a NIP and token only when you have not exported your own, so a real `KSEF_TOKEN` in your
+shell still wins:
+
+```bash
+KSEF_SERVER_DOCS=true KSEF_SERVER_API_KEY=dev-key KSEF_NIP=5265877635 \
+  KSEF_TOKEN=dev-token mix eh_ksef.server
+```
+
+The placeholders are enough for `/docs`, `/openapi.json` and `/healthz`, which need no
+KSeF session. The `/v1/*` routes answer 503 until the credentials are real.
+
 ## Before opening a pull request
 
 ```bash

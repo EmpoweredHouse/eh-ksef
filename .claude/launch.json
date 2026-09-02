@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "ksef-docs",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "export KSEF_SERVER_DOCS=true KSEF_ENVIRONMENT=\"${KSEF_ENVIRONMENT:-test}\" KSEF_SERVER_API_KEY=\"${KSEF_SERVER_API_KEY:-dev-key}\" KSEF_NIP=\"${KSEF_NIP:-5265877635}\" KSEF_TOKEN=\"${KSEF_TOKEN:-dev-token}\"; exec mix eh_ksef.server"
+      ],
+      "port": 4000
+    }
+  ]
+}
