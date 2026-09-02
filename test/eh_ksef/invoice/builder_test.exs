@@ -333,6 +333,17 @@ defmodule EhKsef.Invoice.BuilderTest do
         "</Naglowek><Fa>#{fa}</Fa></Faktura>"
     end
 
+    # A throwaway file standing in for a schema that will not compile.
+    defp write_temp(contents) do
+      path =
+        Path.join(System.tmp_dir!(), "eh_ksef-#{System.unique_integer([:positive])}.xsd")
+
+      File.write!(path, contents)
+      on_exit(fn -> File.rm(path) end)
+
+      path
+    end
+
     test "accepts a document the schema allows" do
       xml = document("<P_1>2026-09-01</P_1><P_2>FV/1</P_2>")
 
@@ -405,6 +416,42 @@ defmodule EhKsef.Invoice.BuilderTest do
       assert {:error, error} = Builder.validate("<Faktura", schema: @mini_schema)
       assert error.kind == :validation
       assert error.message =~ "not well-formed"
+    end
+
+    # `:xmerl_xsd.process_schema/1` does not confine itself to `{:error, _}` — it
+    # exits. Both shapes below escaped as process exits, breaking validate/2's
+    # contract, and both are ordinary misconfigurations: the wrong path in
+    # `:fa_schema`, a truncated download of the 450 KB government file, or an HTTP
+    # error page saved as `.xsd`.
+    test "a file that is well-formed XML but not a schema is an error, not an exit" do
+      path = write_temp("<hello>not a schema</hello>")
+
+      assert {:error, error} = Builder.validate("<Faktura/>", schema: path)
+      assert error.kind == :unsupported
+      assert error.message =~ "could not be compiled"
+      assert error.message =~ Path.basename(path)
+    end
+
+    # OTP's scanner reports this one to the log itself, and `:xmerl_xsd` rejects
+    # `quiet: true` as an unknown option, so the report cannot be turned off —
+    # only kept out of the suite's output.
+    @tag :capture_log
+    test "a file that is not XML at all is an error, not an exit" do
+      path = write_temp("this is not xml{{{")
+
+      assert {:error, error} = Builder.validate("<Faktura/>", schema: path)
+      assert error.kind == :unsupported
+      assert error.message =~ "could not be compiled"
+    end
+
+    test "a schema that fails to compile does not leave the caller unable to retry" do
+      bad = write_temp("<hello>not a schema</hello>")
+      xml = document("<P_1>2026-09-01</P_1><P_2>FV/1</P_2>")
+
+      assert {:error, %{kind: :unsupported}} = Builder.validate(xml, schema: bad)
+
+      # The failed compile must not poison the process it happened in.
+      assert :ok = Builder.validate(xml, schema: @mini_schema)
     end
 
     # A compiled `:xmerl_xsd` schema lives in an ETS table owned by whoever

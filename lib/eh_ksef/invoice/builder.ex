@@ -342,6 +342,12 @@ defmodule EhKsef.Invoice.Builder do
   function at all: it reads as "this document is fine" when it means "nothing
   looked at it".
 
+  A file that is not a usable schema — the wrong path, a truncated download, an
+  HTML error page saved as `.xsd` — is reported the same way. Note that OTP's
+  scanner writes its own `[error]` report to the log when it meets one; that comes
+  from `:xmerl`, not from this library, and it cannot be suppressed through
+  `:xmerl_xsd`.
+
   ## Cost, and why the schema is not cached
 
   The XSD is compiled on every call. That is not an oversight left for later: a
@@ -407,12 +413,27 @@ defmodule EhKsef.Invoice.Builder do
         {:ok, state}
 
       {:error, reason} ->
-        {:error,
-         EhKsef.Error.new(
-           :unsupported,
-           "FA schema at #{path} could not be compiled: #{describe(reason)}"
-         )}
+        {:error, schema_compile_error(path, describe(reason))}
     end
+  rescue
+    error ->
+      {:error, schema_compile_error(path, message(error))}
+  catch
+    # `:xmerl_xsd.process_schema/1` does not confine itself to `{:error, _}`: a
+    # file that is not a schema exits with `{:error, _}`, and one that is not XML
+    # exits with `{:fatal, _}` from the scanner underneath. Pointing `:fa_schema`
+    # at the wrong path, a truncated download, or an HTML error page saved as
+    # `.xsd` all land here, and none of them should take down the caller.
+    :exit, reason ->
+      {:error, schema_compile_error(path, describe(reason))}
+  end
+
+  @spec schema_compile_error(String.t(), String.t()) :: EhKsef.Error.t()
+  defp schema_compile_error(path, problem) do
+    EhKsef.Error.new(
+      :unsupported,
+      "FA schema at #{path} could not be compiled: #{problem}"
+    )
   end
 
   @spec parse_document(binary()) :: {:ok, tuple()} | {:error, EhKsef.Error.t()}
