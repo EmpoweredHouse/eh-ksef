@@ -35,18 +35,25 @@ All notable changes to this project are documented here. The format follows
 - `EhKsef.Credential` protocol with `EhKsef.Credential.Certificate` (XAdES) and
   `EhKsef.Credential.KsefToken` implementations, `EhKsef.Context`, `EhKsef.Session`.
 - `EhKsef.TokenStore` behaviour with an in-memory ETS default, and the optional
-  `EhKsef.Session.Server` for background token refresh.
+  `EhKsef.Session.Server` for background token refresh, whose `fetch/2` returns the
+  config alongside the session so the two cannot be mismatched.
 - `EhKsef.Certificates` — the full KSeF certificate lifecycle: limits, enrolment
   data, CSR generation, enrolment, status polling, retrieval and revocation.
 - `EhKsef.Certificates.CSR` — PKCS#10 requests carrying attribute OIDs OTP's ASN.1
   module cannot encode, built on an internal DER encoder and verified against OpenSSL.
 - `EhKsef.Invoices` — metadata search, a lazy `stream_metadata/4` that handles
-  paging, truncation and range chunking, single-invoice download, and encrypted
-  asynchronous exports with hash verification and decryption.
-- `EhKsef.Invoices.Query` — validated search filters.
-- `EhKsef.Sessions` — interactive and batch sending sessions, invoice submission
+  paging, truncation and range chunking, single-invoice download with
+  `get_and_parse/4`, and encrypted asynchronous exports with hash verification and
+  decryption. An export carries the AES key it was created with, since KSeF does not
+  store it and the package is unreadable without it.
+- `EhKsef.Invoices.Query` — validated search filters, accepting `:seller`/`:buyer`
+  for KSeF's `:subject1`/`:subject2` and a plain `Date` for either end of a range.
+- `EhKsef.Sending` — interactive and batch sending sessions, invoice submission
   with client-side encryption, per-invoice and per-session status, and UPO
-  retrieval.
+  retrieval. `send_all/4` runs the whole interactive flow in one call.
+  `EhKsef.Sending.Session`, `Package`, `Part` and `UploadRequest` type the flow, and
+  the batch encryption key travels on the package so it cannot be mismatched with the
+  one the session declares.
 - `EhKsef.FormCode` — invoice schema codes, with an environment check that catches
   FA(2) outside TEST before a request is made.
 - `EhKsef.Invoice` and `EhKsef.Invoice.Parser` — FA(2) and FA(3) XML parsed into typed
@@ -69,8 +76,12 @@ All notable changes to this project are documented here. The format follows
 - `EhKsef.Invoices.stream_metadata/4` no longer repeats the same request when KSeF
   returns an empty page with `hasMore: true`; the offset never advanced, so the
   identical query ran until the internal 10 000-page guard.
-- `EhKsef.Invoices.query_metadata/4` validates `page_size` against KSeF's cap of
-  100 instead of sending an over-large value to be rejected remotely.
+- `EhKsef.Invoices.query_metadata/4` validates `page_size` against KSeF's documented
+  range instead of sending an out-of-range value to be rejected remotely.
+- `mix precommit` reaches its last step. The alias ends in `mix test`, which refuses
+  to run outside `MIX_ENV=test`, and `precommit` was missing from `preferred_envs` —
+  so the documented pre-push gate always failed on the test run. CI never caught it
+  because it sets `MIX_ENV=test` globally and runs the steps separately.
 - `EhKsef.Invoice.Builder` merges VAT summary entries that share an FA field. 22%
   and 23% both report through `P_13_1`/`P_14_1`, and emitting one element per
   rate produced two `<P_13_1>` elements — not valid FA(3).
@@ -86,7 +97,7 @@ All notable changes to this project are documented here. The format follows
   scanning for the first tag-like string, which a comment such as
   `<!-- <Fake> -->` could satisfy.
 - `EhKsef.Invoices.Query` rejects a date range that runs backwards.
-- `EhKsef.Sessions.split_package/3` returns no parts for an empty archive instead
+- `EhKsef.Sending.split_package/3` returns no parts for an empty archive instead
   of one zero-byte part.
 - `EhKsef.Auth.status/3` returns a validation error when the operation token is
   missing, rather than raising `KeyError`.

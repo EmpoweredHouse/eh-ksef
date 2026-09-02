@@ -122,6 +122,21 @@ defmodule EhKsef.RedactionTest do
     refute inspect(sending) =~ "SYMMETRIC-KEY-SECRET"
   end
 
+  test "EhKsef.Tokens.Generated hides the token it returns once" do
+    # This struct is the only place a freshly generated token's secret ever
+    # appears, which makes leaking it through inspect/2 unrecoverable: KSeF will
+    # not show it again.
+    generated = %EhKsef.Tokens.Generated{
+      reference_number: "20260901-TK-ABC",
+      token: @ksef_token
+    }
+
+    inspected = inspect(generated)
+
+    refute inspected =~ @ksef_token
+    assert inspected =~ "20260901-TK-ABC"
+  end
+
   test "secrets stay hidden when nested inside other structures" do
     # Inspect protocol dispatch is what makes this hold at any depth; a plain
     # `Map.drop` in one function would not.

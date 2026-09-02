@@ -26,7 +26,7 @@ defmodule EhKsef.Tokens do
 
   ## Lifecycle
 
-      generate/4  →  :pending  →  :active   →  revoke/3  →  :revoking  →  :revoked
+      generate/3  →  :pending  →  :active   →  revoke/3  →  :revoking  →  :revoked
                                  └ usable                                  └ never usable again
                         └ :failed (generation rejected)
 

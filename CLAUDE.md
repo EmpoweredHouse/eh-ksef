@@ -74,9 +74,13 @@ Run `mix precommit` before claiming a change is done. It is exactly what CI runs
 - **A `!` variant only where the non-bang exists**, and only for pure or local work.
 - **Accept either a struct or its reference number** where an async operation is
   identified — `status/3`, `close/3`. Callers should not have to keep the struct.
-- **Never generate a secret and drop it.** If a function creates an encryption key the
-  caller will need to decrypt a result, that key is part of the return value. An API
-  whose default path loses the key is a data-loss API, however well documented.
+- **Never generate a secret and drop it, and never ask for it twice.** A key the
+  caller will need later travels *on the struct it belongs to* —
+  `EhKsef.Sending.Package`, `EhKsef.Invoices.Export` — not as a separate argument the
+  caller has to keep in step. Both shapes were bugs: one lost the key, the other let
+  it disagree with the key the server was told about, and both failed silently and
+  late. An API whose default path loses the key is a data-loss API, however well
+  documented.
 - **Protocol constants live in `EhKsef.Limits`** with a source link. No magic numbers
   in call sites.
 - **New I/O edges are behaviours** with a working default named in `EhKsef.Config`, so
@@ -134,6 +138,12 @@ Run `mix precommit` before claiming a change is done. It is exactly what CI runs
 
 ## Domain gotchas
 
+- **Two different things are called a session.** `EhKsef.Session` is the
+  *authentication* session — the token pair. `EhKsef.Sending.Session` is a *sending*
+  session, opened to submit invoices and closed to produce the UPO. They are unrelated,
+  and nearly every function in `EhKsef.Sending` takes both, so neither gets the bare
+  alias there. `EhKsef.Auth.list_sessions/3` lists the first kind; `EhKsef.Sending.list/3`
+  the second.
 - **`:test` is shared between integrators** and accepts self-signed certificates. Never
   put real taxpayer data there. Only `:prod` issues invoices with legal force.
 - **KSeF answers HTTP 200 with an in-body failure status** on `GET /auth/{ref}`. The

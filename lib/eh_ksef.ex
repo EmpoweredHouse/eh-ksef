@@ -29,7 +29,7 @@ defmodule EhKsef do
   | KSeF certificates | `EhKsef.Certificates` | `/certificates/*` |
   | KSeF tokens | `EhKsef.Tokens` | `/tokens/*` |
   | Fetching invoices | `EhKsef.Invoices` | `/invoices/*` |
-  | Sending invoices | `EhKsef.Sessions` | `/sessions/*` |
+  | Sending invoices | `EhKsef.Sending` | `/sessions/*` |
   | Invoice XML | `EhKsef.Invoice.Parser`, `EhKsef.Invoice.Builder` | — |
   | Errors | `EhKsef.Error` | — |
   | Protocol limits | `EhKsef.Limits` | `/limits/*` |

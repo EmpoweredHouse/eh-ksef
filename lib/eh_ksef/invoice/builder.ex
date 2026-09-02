@@ -11,7 +11,7 @@ defmodule EhKsef.Invoice.Builder do
   need and the case most easily got wrong by hand.
 
   For anything beyond it, generate the XML yourself and pass it to
-  `EhKsef.Sessions.send_invoice/5`, which takes any well-formed document. The library
+  `EhKsef.Sending.send_invoice/5`, which takes any well-formed document. The library
   never requires you to go through this builder.
 
   ## Validate before sending
@@ -38,7 +38,7 @@ defmodule EhKsef.Invoice.Builder do
           due_date: ~D[2026-09-15]
         )
 
-      {:ok, submitted} = EhKsef.Sessions.send_invoice(config, session, sending, xml)
+      {:ok, submitted} = EhKsef.Sending.send_invoice(config, session, sending, xml)
 
   Amounts are accepted as strings or `Decimal` and written verbatim, so the exact
   figures you intend are the ones sent. Floats are rejected — rounding an invoice
