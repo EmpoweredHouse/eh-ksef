@@ -43,8 +43,10 @@ defmodule EhKsef.Invoices.Query do
   ## Range width
 
   KSeF rejects a range wider than roughly three months
-  (`EhKsef.Limits.max_date_range_days/0`). `stream_metadata/3` chunks longer spans for
-  you; a direct `query_metadata/3` call must respect it.
+  (`EhKsef.Limits.max_date_range_days/0`). `stream_metadata/4` chunks longer spans for
+  you; `query_metadata/4` rejects one locally rather than letting KSeF answer with an
+  opaque code 21405. The width is not checked here, in `new/1`, because a wide range
+  is exactly what `stream_metadata/4` is given.
 
   ## Example
 
