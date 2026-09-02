@@ -64,6 +64,11 @@ defmodule EhKsef.Invoices do
       checked here first.
     * `:sort_order` — `:asc` (default) or `:desc`. Use `:asc` for incremental sync.
 
+  The filters' date range is checked the same way and for the same reason: a span
+  wider than `EhKsef.Limits.max_date_range_days/0` earns the identical code 21405,
+  naming no field, so it fails locally instead. Pass a wide range to
+  `stream_metadata/4`, which chunks it.
+
   ## Examples
 
       filters = EhKsef.Invoices.Query.new(subject_type: :subject2, date_from: ~U[2026-08-01 00:00:00Z])
@@ -74,8 +79,13 @@ defmodule EhKsef.Invoices do
   def query_metadata(%EhKsef.Config{} = config, %Session{} = session, filters, opts \\ []) do
     filters = Query.new(filters)
     page_size = Keyword.get(opts, :page_size, @default_page_size)
+    {date_from, date_to} = Query.range(filters)
 
-    with :ok <- EhKsef.Limits.check_page_size(page_size, :invoice_metadata) do
+    # The range width is checked here rather than in `Query.new/1` because a wide
+    # range is legitimate input to `stream_metadata/4`, which chunks it. Only a
+    # request about to be sent as one query has to fit inside the window.
+    with :ok <- EhKsef.Limits.check_page_size(page_size, :invoice_metadata),
+         :ok <- EhKsef.Limits.check_date_range(date_from, date_to) do
       do_query_metadata(config, session, filters, opts, page_size)
     end
   end
@@ -233,6 +243,13 @@ defmodule EhKsef.Invoices do
   Persist `export.encryption` if the download happens in another process or a later
   run. It is the only copy in existence.
 
+  The filters' date range may be no wider than `EhKsef.Limits.max_date_range_days/0`,
+  checked locally as it is for `query_metadata/4`. Cover a longer span with one export
+  per window. This endpoint nests the same `InvoiceQueryFilters` schema as
+  `POST /invoices/query/metadata`, where a wider range is answered with an opaque
+  code 21405; the width rule has been confirmed in production for that endpoint and
+  is applied here on the strength of the shared schema.
+
   ## Options
 
     * `:encryption` — a `EhKsef.Crypto.Encryption`. Generated if omitted, and either
@@ -250,8 +267,12 @@ defmodule EhKsef.Invoices do
           {:ok, Export.t()} | {:error, EhKsef.Error.t()}
   def export(%EhKsef.Config{} = config, %Session{} = session, filters, opts \\ []) do
     filters = Query.new(filters)
+    {date_from, date_to} = Query.range(filters)
 
-    with {:ok, encryption} <- resolve_encryption(config, opts) do
+    # Checked before `resolve_encryption/2`, so a range this function is going to
+    # refuse never mints a key that is then dropped.
+    with :ok <- EhKsef.Limits.check_date_range(date_from, date_to),
+         {:ok, encryption} <- resolve_encryption(config, opts) do
       body =
         EhKsef.Util.compact(%{
           "encryption" => Encryption.to_params(encryption),

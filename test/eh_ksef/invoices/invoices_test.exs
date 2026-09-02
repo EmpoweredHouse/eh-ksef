@@ -225,6 +225,54 @@ defmodule EhKsef.InvoicesTest do
                Invoices.query_metadata(ctx.config, ctx.session, ctx.filters, page_size: 0)
     end
 
+    test "rejects a date range wider than KSeF accepts, without making a request", ctx do
+      # A 365-day window is answered by production with the same opaque
+      # HTTP 400 code 21405 "Żądanie jest nieprawidłowe." that a bad page size
+      # earns, naming no field. The stub flunks so that a regression here shows up
+      # as a request that should never have left.
+      stub_with(fn _conn -> flunk("query_metadata/4 sent a request for an over-wide range") end)
+
+      filters =
+        EhKsef.Invoices.Query.new(
+          subject_type: :subject1,
+          date_from: ~U[2026-01-01 00:00:00Z],
+          date_to: ~U[2026-12-31 23:59:59Z]
+        )
+
+      assert {:error, %EhKsef.Error{kind: :validation, message: message}} =
+               Invoices.query_metadata(ctx.config, ctx.session, filters)
+
+      assert message =~ "at most 89 days apart"
+      assert message =~ "date_from"
+      assert message =~ "date_to"
+    end
+
+    test "accepts the widest range KSeF allows", ctx do
+      # Exactly 89 days is the window `stream_metadata/4` itself sends, so the
+      # guard must not reject it.
+      stub_json(%{"invoices" => [], "hasMore" => false})
+
+      filters =
+        EhKsef.Invoices.Query.new(
+          subject_type: :subject1,
+          date_from: ~U[2026-01-01 00:00:00Z],
+          date_to: ~U[2026-03-31 00:00:00Z]
+        )
+
+      assert {:ok, _page} = Invoices.query_metadata(ctx.config, ctx.session, filters)
+    end
+
+    test "leaves an open-ended range to KSeF", ctx do
+      # Without a `date_to` there is no width to measure, and whether KSeF applies
+      # the rule at all in that case is unverified — so the request goes out.
+      stub_json(%{"invoices" => [], "hasMore" => false})
+
+      filters =
+        EhKsef.Invoices.Query.new(subject_type: :subject1, date_from: ~U[2020-01-01 00:00:00Z])
+
+      assert {:ok, _page} = Invoices.query_metadata(ctx.config, ctx.session, filters)
+    end
+
     test "accepts a page size the old validation wrongly rejected", ctx do
       # 101..250 is valid on this endpoint; an earlier cap of 100 refused it.
       stub_json(%{"invoices" => [], "hasMore" => false})
@@ -544,6 +592,26 @@ defmodule EhKsef.InvoicesTest do
       assert body["encryption"]["encryptedSymmetricKey"]
       assert body["encryption"]["initializationVector"]
       refute raw =~ Base.encode64(export.encryption.key)
+    end
+
+    test "rejects a date range wider than KSeF accepts, without making a request", ctx do
+      # `POST /invoices/exports` nests the same `InvoiceQueryFilters` schema as
+      # `POST /invoices/query/metadata`, where a wider range earns an opaque
+      # code 21405. The stub flunks so a regression shows up as a request that
+      # should never have left.
+      stub_with(fn _conn -> flunk("export/4 sent a request for an over-wide range") end)
+
+      filters =
+        EhKsef.Invoices.Query.new(
+          subject_type: :subject1,
+          date_from: ~U[2026-01-01 00:00:00Z],
+          date_to: ~U[2026-12-31 23:59:59Z]
+        )
+
+      assert {:error, %EhKsef.Error{kind: :validation, message: message}} =
+               Invoices.export(ctx.config, ctx.session, filters)
+
+      assert message =~ "at most 89 days apart"
     end
 
     test "a status poll on an export keeps its key", ctx do

@@ -9,6 +9,11 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - Initial project scaffolding.
+- `EhKsef.Limits.check_date_range/2`, called by `EhKsef.Invoices.query_metadata/4`
+  and `EhKsef.Invoices.export/4`: a `dateRange` wider than
+  `EhKsef.Limits.max_date_range_days/0` now fails locally with a `:validation` error
+  naming `date_from` and `date_to`, instead of an HTTP 400 code 21405 that names no
+  field.
 - `EhKsef.Types`, `EhKsef.Limits` and `EhKsef.Error` — shared types, documented protocol
   limits, and a single normalized error type covering RFC 7807 Problem Details,
   the legacy `exception` envelope, in-body `status.code` failures, HTML

@@ -273,6 +273,51 @@ defmodule EhKsef.Limits do
   def max_date_range_days, do: @max_date_range_days
 
   @doc """
+  Validates the width of a `dateRange`, so a range wider than KSeF accepts fails
+  here rather than as an opaque 21405 from the server.
+
+  A `nil` `date_to` returns `:ok`. An open-ended range has no width we can compute:
+  its effective end is KSeF's, and whether the server applies the width rule at all
+  when `to` is absent has not been established. Rejecting one on that guess would
+  break callers whose open-ended queries work today.
+
+  The comparison truncates to whole days, so a range that overshoots by less than a
+  day passes. That is deliberate: it never rejects a window
+  `EhKsef.Invoices.stream_metadata/4` would itself send, and the guard exists to
+  catch a range that is obviously too wide, not to adjudicate the boundary — 89 is
+  an observed value, not a documented one.
+
+  ## Examples
+
+      iex> EhKsef.Limits.check_date_range(~U[2026-01-01 00:00:00Z], ~U[2026-03-01 00:00:00Z])
+      :ok
+
+      iex> EhKsef.Limits.check_date_range(~U[2026-01-01 00:00:00Z], nil)
+      :ok
+
+      iex> {:error, error} = EhKsef.Limits.check_date_range(~U[2026-01-01 00:00:00Z], ~U[2027-01-01 00:00:00Z])
+      iex> error.message
+      "date_from and date_to must be at most 89 days apart, got 365 (2026-01-01T00:00:00Z to 2027-01-01T00:00:00Z)"
+  """
+  @spec check_date_range(DateTime.t(), DateTime.t() | nil) :: :ok | {:error, EhKsef.Error.t()}
+  def check_date_range(%DateTime{}, nil), do: :ok
+
+  def check_date_range(%DateTime{} = from, %DateTime{} = to) do
+    days = DateTime.diff(to, from, :day)
+
+    if days <= @max_date_range_days do
+      :ok
+    else
+      {:error,
+       EhKsef.Error.new(
+         :validation,
+         "date_from and date_to must be at most #{@max_date_range_days} days apart, " <>
+           "got #{days} (#{DateTime.to_iso8601(from)} to #{DateTime.to_iso8601(to)})"
+       )}
+    end
+  end
+
+  @doc """
   How many exports may run at once in one authenticated context.
 
   ## Examples
