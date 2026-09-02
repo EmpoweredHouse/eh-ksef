@@ -91,12 +91,6 @@ defmodule KSeF.Signer.XmlDSig do
 
   # Byte width of one ECDSA signature component, per curve. P-521's field is 521
   # bits, so its components are 66 bytes — not 65.
-  @curve_field_bytes %{
-    {1, 2, 840, 10_045, 3, 1, 7} => 32,
-    {1, 3, 132, 0, 34} => 48,
-    {1, 3, 132, 0, 35} => 66
-  }
-
   @doc """
   Signs an XML document with an enveloped XAdES-BES signature.
 
@@ -226,12 +220,12 @@ defmodule KSeF.Signer.XmlDSig do
          :ok <- verify_properties_digest(parsed, signed_info, digest) do
       public_key = X509.Certificate.public_key(certificate)
 
-      if :public_key.verify(
+      if KSeF.Crypto.Signature.verify(
            canonical_signed_info,
-           digest,
            signature,
            public_key,
-           sign_opts(algorithm, digest)
+           digest,
+           algorithm
          ) do
         :ok
       else
@@ -407,64 +401,11 @@ defmodule KSeF.Signer.XmlDSig do
 
   # --- Signing --------------------------------------------------------------
 
+  # Shared with KOD II QR link signing; see KSeF.Crypto.Signature for why ECDSA
+  # needs the IEEE P1363 encoding rather than the DER OTP produces.
   @spec sign_bytes(binary(), term(), atom(), atom()) :: {:ok, binary()} | {:error, KSeF.Error.t()}
-  defp sign_bytes(data, key, digest, :ecdsa) do
-    with {:ok, width} <- field_width(key) do
-      der = :public_key.sign(data, digest, key)
-      {:"ECDSA-Sig-Value", r, s} = :public_key.der_decode(:"ECDSA-Sig-Value", der)
-
-      {:ok, pad_component(r, width) <> pad_component(s, width)}
-    end
-  rescue
-    error -> {:error, KSeF.Error.new(:signing, "ECDSA signing failed: #{message(error)}")}
-  end
-
-  defp sign_bytes(data, key, digest, algorithm) do
-    {:ok, :public_key.sign(data, digest, key, sign_opts(algorithm, digest))}
-  rescue
-    error -> {:error, KSeF.Error.new(:signing, "RSA signing failed: #{message(error)}")}
-  end
-
-  @spec sign_opts(atom(), atom()) :: keyword()
-  defp sign_opts(:rsa_pss, digest),
-    do: [rsa_padding: :rsa_pkcs1_pss_padding, rsa_pss_saltlen: -1, rsa_mgf1_md: digest]
-
-  defp sign_opts(_algorithm, _digest), do: []
-
-  # XMLDSig 1.1 requires each ECDSA component zero-padded to the curve's field
-  # width, so the two halves can be split at a fixed offset.
-  @spec pad_component(integer(), pos_integer()) :: binary()
-  defp pad_component(value, width) do
-    bytes = :binary.encode_unsigned(value)
-    padding = width - byte_size(bytes)
-
-    if padding > 0, do: :binary.copy(<<0>>, padding) <> bytes, else: bytes
-  end
-
-  @spec field_width(term()) :: {:ok, pos_integer()} | {:error, KSeF.Error.t()}
-  defp field_width({:ECPrivateKey, _version, _key, {:namedCurve, oid}, _point, _attrs}),
-    do: lookup_field_width(oid)
-
-  defp field_width({:ECPrivateKey, _version, _key, {:namedCurve, oid}, _point}),
-    do: lookup_field_width(oid)
-
-  defp field_width(_key),
-    do: {:error, KSeF.Error.new(:signing, "ECDSA requires an EC private key with a named curve")}
-
-  @spec lookup_field_width(tuple()) :: {:ok, pos_integer()} | {:error, KSeF.Error.t()}
-  defp lookup_field_width(oid) do
-    case Map.fetch(@curve_field_bytes, oid) do
-      {:ok, width} ->
-        {:ok, width}
-
-      :error ->
-        {:error,
-         KSeF.Error.new(
-           :signing,
-           "unsupported EC curve #{inspect(oid)}; KSeF accepts P-256, P-384 and P-521"
-         )}
-    end
-  end
+  defp sign_bytes(data, key, digest, algorithm),
+    do: KSeF.Crypto.Signature.sign(data, key, digest, algorithm)
 
   # --- Option handling ------------------------------------------------------
 
@@ -621,35 +562,13 @@ defmodule KSeF.Signer.XmlDSig do
   end
 
   @spec signature_value(tuple(), atom(), term()) :: {:ok, binary()} | {:error, KSeF.Error.t()}
-  defp signature_value(parsed, algorithm, certificate) do
-    with {:ok, encoded} <- text_of(parsed, ~c"SignatureValue"),
-         {:ok, raw} <- decode_base64(encoded) do
-      case algorithm do
-        :ecdsa -> ecdsa_to_der(raw, certificate)
-        _rsa -> {:ok, raw}
-      end
+  # Returned in whatever encoding the document carries: P1363 `r||s` for ECDSA,
+  # PKCS#1 for RSA. `KSeF.Crypto.Signature.verify/5` handles both.
+  defp signature_value(parsed, _algorithm, _certificate) do
+    with {:ok, encoded} <- text_of(parsed, ~c"SignatureValue") do
+      decode_base64(encoded)
     end
   end
-
-  # :public_key.verify/5 wants DER for ECDSA, so undo the r||s encoding.
-  @spec ecdsa_to_der(binary(), term()) :: {:ok, binary()} | {:error, KSeF.Error.t()}
-  defp ecdsa_to_der(raw, _certificate) when rem(byte_size(raw), 2) == 0 do
-    half = div(byte_size(raw), 2)
-    <<r::binary-size(half), s::binary-size(half)>> = raw
-
-    der =
-      :public_key.der_encode(
-        :"ECDSA-Sig-Value",
-        {:"ECDSA-Sig-Value", :binary.decode_unsigned(r), :binary.decode_unsigned(s)}
-      )
-
-    {:ok, der}
-  end
-
-  defp ecdsa_to_der(_raw, _certificate),
-    do:
-      {:error,
-       KSeF.Error.new(:signing, "an ECDSA SignatureValue must be an even number of bytes")}
 
   @spec verify_document_digest(tuple(), tuple(), atom()) :: :ok | {:error, KSeF.Error.t()}
   defp verify_document_digest(parsed, signed_info, digest) do
@@ -734,7 +653,4 @@ defmodule KSeF.Signer.XmlDSig do
 
   @spec escape_attr(String.t()) :: String.t()
   defp escape_attr(text), do: text |> escape() |> String.replace("\"", "&quot;")
-
-  @spec message(Exception.t()) :: String.t()
-  defp message(error), do: Exception.message(error)
 end

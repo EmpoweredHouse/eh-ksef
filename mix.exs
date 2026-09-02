@@ -64,6 +64,10 @@ defmodule KSeF.MixProject do
       {:telemetry, "~> 1.2"},
       {:jason, "~> 1.4", optional: true},
 
+      # --- Optional: QR code rendering -------------------------------------
+      # KSeF.QR builds the verification links unaided; this only draws them.
+      {:eqrcode, "~> 0.2", optional: true},
+
       # --- Optional: headless HTTP service --------------------------------
       {:plug, "~> 1.16", optional: true},
       {:bandit, "~> 1.5", optional: true},

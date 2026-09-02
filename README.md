@@ -261,6 +261,45 @@ amounts** — rounding an invoice total through a float is how a penny goes miss
 FA(3) has hundreds of optional elements and this covers the common path; for anything
 else, generate the XML yourself.
 
+## QR codes and offline invoicing
+
+An invoice that reaches its recipient outside KSeF — a PDF, a printout — carries a
+QR code so anyone can check it. `KSeF.QR` builds the links; rendering them as images
+needs the optional `eqrcode` dependency.
+
+```elixir
+# KOD I — on every invoice: verify and download it from KSeF.
+url = KSeF.QR.invoice_url(config, seller_nip, issue_date, invoice_xml)
+{:ok, png} = KSeF.QR.png(url)
+
+# Beneath the code: the KSeF number once assigned, "OFFLINE" until then.
+label = KSeF.QR.label(ksef_number)
+```
+
+Invoices issued in an offline mode carry a second code proving who issued them. It is
+signed with an **`:offline`** KSeF certificate — an `:authentication` one is refused:
+
+```elixir
+{:ok, url} =
+  KSeF.QR.certificate_url(config, invoice_xml,
+    context: KSeF.Context.nip(nip),
+    seller_nip: nip,
+    serial_number: certificate.serial_number,
+    key: private_key
+  )
+```
+
+Send an offline invoice with `offline_mode: true`; KSeF also assigns the mode itself
+when the issue date precedes acceptance.
+
+```elixir
+{:ok, submitted} =
+  KSeF.Sessions.send_invoice(config, session, sending, xml, offline_mode: true)
+```
+
+The QR host differs per environment (`qr-test`, `qr-demo`, `qr`) and is separate from
+the API host. See [Kody QR](https://github.com/CIRFMF/ksef-api/blob/main/kody-qr.md).
+
 ## KSeF certificates
 
 A KSeF certificate is issued by KSeF itself. It is not a qualified certificate, but it
