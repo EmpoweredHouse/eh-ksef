@@ -18,8 +18,21 @@ defmodule EhKsef.Invoice.Builder do
 
   KSeF validates against the XSD *after* accepting the document, so a schema error
   surfaces minutes later as a rejected invoice rather than as a failed request.
-  `validate/2` checks locally first, when `:xmerl_xsd` and a bundled schema are
-  available.
+  `validate/2` checks locally first, against an FA XSD you point it at:
+
+      {:ok, xml} = EhKsef.Invoice.Builder.build(opts)
+      :ok = EhKsef.Invoice.Builder.validate(xml, schema: "priv/schemas/FA3.xsd")
+
+  The schema is deliberately **not** bundled. It is a ~450 KB government file on its
+  own release cycle, and pinning a copy here would ship a stale schema to anyone who
+  upgrades this package without changing their invoices. Take it from the
+  [Ministry of Finance repository](https://github.com/CIRFMF/ksef-docs/tree/main/faktury/schemy/FA)
+  and either pass the path or set it once:
+
+      config :eh_ksef, fa_schema: "priv/schemas/schemat_FA(3)_v1-0E.xsd"
+
+  `validate/2` takes any document, not only what this builder produced — which is
+  the point, since the paragraph above tells you to hand-write anything unusual.
 
   ## Example
 
@@ -289,6 +302,265 @@ defmodule EhKsef.Invoice.Builder do
   """
   @spec schema() :: NimbleOptions.schema()
   def schema, do: @schema
+
+  @doc """
+  Validates a document against an FA XSD.
+
+  Returns `:ok`, or an error saying where the document is wrong.
+
+  This catches the class of mistake that is otherwise invisible until KSeF has
+  already accepted the document: FA's content models are `xs:sequence`, so
+  elements in the wrong order are rejected minutes later as status 450, "błąd
+  weryfikacji semantyki dokumentu faktury".
+
+  ## What an error looks like
+
+  Every complaint is reported in one format — `"<path>: <problem>"`, with the path
+  from the document root, so the location is always the first thing on the line:
+
+      Faktura/Fa/P_2: missing mandatory element
+      Faktura/Fa/Nowe: unexpected element, not allowed at this position
+      Faktura/Naglowek: missing mandatory element
+
+  `:message` carries the first complaint, plus a count when there are more.
+  `:details` carries all of them, in the `%{code:, description:, details:}` shape
+  KSeF's own multi-error responses use — so the handler that already renders a
+  rejected invoice renders a failed local check too, without a second code path.
+
+  One exception, stated rather than papered over: `:xmerl_xsd` reports no location
+  for a **type** failure, so those read as the problem alone —
+  `invalid date: "wczoraj"`. Inventing a path for them would be worse than
+  admitting there is none.
+
+  ## Options
+
+    * `:schema` — path to the FA XSD. Defaults to the `:fa_schema` key of the
+      `:eh_ksef` application environment.
+
+  With no schema there is nothing to check against, and that is reported as
+  `kind: :unsupported`. Returning a bare `:ok` would be worse than not offering the
+  function at all: it reads as "this document is fine" when it means "nothing
+  looked at it".
+
+  ## Cost, and why the schema is not cached
+
+  The XSD is compiled on every call. That is not an oversight left for later: a
+  compiled `:xmerl_xsd` schema lives in an ETS table owned by the process that
+  compiled it, so a cached copy — in `:persistent_term`, in an Agent, anywhere the
+  owner can outlive the caller — starts reporting violations that are not in the
+  document once that process exits. It fails *dirty*, as a confident wrong answer
+  rather than as an error, which is the worst way for a validator to fail.
+
+  If the compile cost matters at your volume, keep the schema in a process that
+  lives at least as long as the validating does — compile there, validate there —
+  rather than passing a compiled state between processes.
+
+  ## Examples
+
+      {:ok, xml} = EhKsef.Invoice.Builder.build(number: "FV/1", issue_date: ~D[2026-09-01], ...)
+      :ok = EhKsef.Invoice.Builder.validate(xml, schema: "priv/schemas/FA3.xsd")
+
+  A document with nothing to validate it against is an error, not a pass:
+
+      iex> {:error, error} = EhKsef.Invoice.Builder.validate(~s(<Faktura/>))
+      iex> error.kind
+      :unsupported
+  """
+  @spec validate(binary(), keyword()) :: :ok | {:error, EhKsef.Error.t()}
+  def validate(xml, opts \\ []) when is_binary(xml) do
+    with {:ok, path} <- schema_path(opts),
+         {:ok, state} <- compile_schema(path),
+         {:ok, element} <- parse_document(xml) do
+      check(element, state)
+    end
+  end
+
+  # --- Validation -----------------------------------------------------------
+
+  @spec schema_path(keyword()) :: {:ok, String.t()} | {:error, EhKsef.Error.t()}
+  defp schema_path(opts) do
+    case Keyword.get(opts, :schema) || Application.get_env(:eh_ksef, :fa_schema) do
+      path when is_binary(path) ->
+        if File.regular?(path) do
+          {:ok, path}
+        else
+          {:error, EhKsef.Error.new(:unsupported, "FA schema not found at #{path}")}
+        end
+
+      nil ->
+        {:error,
+         EhKsef.Error.new(
+           :unsupported,
+           "no FA schema to validate against; pass `schema: path` or set " <>
+             "`config :eh_ksef, fa_schema: path`"
+         )}
+    end
+  end
+
+  # Compiled here, used here, discarded here. See the note in the `validate/2`
+  # docs: a compiled schema is bound to the ETS table of the process that built
+  # it, and reusing one elsewhere reports violations the document does not have.
+  @spec compile_schema(String.t()) :: {:ok, term()} | {:error, EhKsef.Error.t()}
+  defp compile_schema(path) do
+    case :xmerl_xsd.process_schema(String.to_charlist(path)) do
+      {:ok, state} ->
+        {:ok, state}
+
+      {:error, reason} ->
+        {:error,
+         EhKsef.Error.new(
+           :unsupported,
+           "FA schema at #{path} could not be compiled: #{describe(reason)}"
+         )}
+    end
+  end
+
+  @spec parse_document(binary()) :: {:ok, tuple()} | {:error, EhKsef.Error.t()}
+  defp parse_document(xml) do
+    {element, _rest} =
+      xml
+      |> String.to_charlist()
+      |> :xmerl_scan.string(namespace_conformant: true, quiet: true)
+
+    {:ok, element}
+  rescue
+    error ->
+      {:error,
+       EhKsef.Error.new(:validation, "document is not well-formed XML: #{message(error)}")}
+  catch
+    :exit, _reason ->
+      {:error, EhKsef.Error.new(:validation, "document is not well-formed XML")}
+  end
+
+  @spec check(tuple(), term()) :: :ok | {:error, EhKsef.Error.t()}
+  defp check(element, state) do
+    case :xmerl_xsd.validate(element, state) do
+      {:error, reasons} -> {:error, schema_error(reasons)}
+      {_validated, _global_state} -> :ok
+    end
+  rescue
+    error ->
+      {:error,
+       EhKsef.Error.new(:validation, "document could not be validated: #{message(error)}")}
+  catch
+    :exit, _reason ->
+      {:error, EhKsef.Error.new(:validation, "document could not be validated")}
+  end
+
+  @spec schema_error(term()) :: EhKsef.Error.t()
+  defp schema_error(reasons) do
+    described = reasons |> List.wrap() |> Enum.map(&describe/1)
+    details = Enum.map(described, &%{code: nil, description: &1, details: []})
+
+    message =
+      case described do
+        [only] ->
+          "document does not match the FA schema: #{only}"
+
+        [first | rest] ->
+          "document does not match the FA schema: #{first} (and #{length(rest)} more)"
+
+        [] ->
+          "document does not match the FA schema"
+      end
+
+    EhKsef.Error.new(:validation, message, details: details)
+  end
+
+  # Field positions in xmerl's records, from `xmerl/include/xmerl.hrl`:
+  #   xmlElement: {name, expanded_name, nsinfo, namespace, parents, pos, ...}
+  @xml_element_name 1
+  @xml_element_parents 5
+
+  # Every complaint is rendered in one format, `"<path>: <problem>"`, with the path
+  # built from the document root — so "where" is always the first thing on the
+  # line and two different failures read the same way.
+  #
+  # `:xmerl_xsd` itself is not uniform: it reports failures in half a dozen shapes,
+  # some embedding whole xmerl element records, some carrying an ancestor chain,
+  # and type failures carrying no location at all. Each known shape is reduced to a
+  # path and a problem; an unrecognized one falls back to its own tag rather than
+  # its contents, because inspecting a record verbatim puts a page of unreadable
+  # output in the middle of an error message.
+  @spec describe(term()) :: String.t()
+  defp describe(reason) do
+    case fault(reason) do
+      {nil, problem} -> problem
+      {path, problem} -> "#{path}: #{problem}"
+    end
+  end
+
+  @spec fault(term()) :: {String.t() | nil, String.t()}
+  defp fault({path, :xmerl_xsd, reason}) do
+    # The wrapper's path is a fallback: an inner reason that knows its own
+    # position knows it more precisely.
+    case fault(reason) do
+      {nil, problem} -> {location(path), problem}
+      located -> located
+    end
+  end
+
+  defp fault({:missing_mandatory_elements, elements}),
+    do: {element_path(elements), "missing mandatory element"}
+
+  defp fault({:unexpected_rest, elements}),
+    do: {element_path(elements), "unexpected element, not allowed at this position"}
+
+  defp fault({:element_not_in_schema, [name | _rest]}) when is_atom(name),
+    do: {to_string(name), "element is not declared in the schema"}
+
+  defp fault({:type, kind, value}) when is_atom(kind),
+    do: {nil, "#{humanize(kind)}: #{inspect(to_string(value))}"}
+
+  defp fault(reason) when is_tuple(reason) and tuple_size(reason) > 0 do
+    case elem(reason, 0) do
+      tag when is_atom(tag) -> {nil, humanize(tag)}
+      _other -> {nil, inspect(reason, limit: 3, printable_limit: 120)}
+    end
+  end
+
+  defp fault(reason), do: {nil, inspect(reason, limit: 3, printable_limit: 120)}
+
+  @spec humanize(atom()) :: String.t()
+  defp humanize(tag), do: tag |> Atom.to_string() |> String.replace("_", " ")
+
+  # xmerl reports the document root as an empty path; "" as a location would read
+  # as a missing value rather than as the root itself.
+  @spec location(term()) :: String.t() | nil
+  defp location([]), do: nil
+  defp location(path) when is_list(path), do: to_string(path)
+  defp location(_path), do: nil
+
+  @spec element_path(term()) :: String.t() | nil
+  defp element_path(elements), do: elements |> List.wrap() |> Enum.find_value(&element_location/1)
+
+  @spec element_location(term()) :: String.t() | nil
+  defp element_location({:element, {{name, parents, _namespace}, _occurs}}),
+    do: join_path(parents, name)
+
+  defp element_location(record) when is_tuple(record) and elem(record, 0) == :xmlElement do
+    parents = Enum.map(elem(record, @xml_element_parents), fn {name, _index} -> name end)
+
+    join_path(parents, elem(record, @xml_element_name))
+  end
+
+  defp element_location(_other), do: nil
+
+  # The ancestor chain is innermost-first, and an inline `complexType` appears in
+  # it as `:anonymous` — a schema artefact with no counterpart in the document, so
+  # it is dropped rather than shown to someone reading their own invoice.
+  @spec join_path([atom()], atom()) :: String.t()
+  defp join_path(parents, name) do
+    parents
+    |> Enum.reverse()
+    |> Enum.reject(&(&1 == :anonymous))
+    |> Enum.concat([name])
+    |> Enum.map_join("/", &to_string/1)
+  end
+
+  @spec message(Exception.t() | term()) :: String.t()
+  defp message(error) when is_exception(error), do: Exception.message(error)
+  defp message(error), do: inspect(error)
 
   # --- Rendering ------------------------------------------------------------
 
