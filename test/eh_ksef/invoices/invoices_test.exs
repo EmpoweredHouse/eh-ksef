@@ -31,6 +31,57 @@ defmodule EhKsef.InvoicesTest do
     }
   end
 
+  describe "filter vocabulary" do
+    test ":seller and :buyer mean the same as KSeF's numbered subject types" do
+      seller = Query.new(subject_type: :seller, date_from: ~U[2026-08-01 00:00:00Z])
+      buyer = Query.new(subject_type: :buyer, date_from: ~U[2026-08-01 00:00:00Z])
+
+      assert Query.to_params(seller)["subjectType"] == "Subject1"
+      assert Query.to_params(buyer)["subjectType"] == "Subject2"
+
+      # The numbered names stay valid; the aliases are for readers, not a migration.
+      numbered = Query.new(subject_type: :subject1, date_from: ~U[2026-08-01 00:00:00Z])
+      assert Query.to_params(numbered) == Query.to_params(seller)
+    end
+
+    test "a Date range covers the whole of both days" do
+      filters =
+        Query.new(subject_type: :buyer, date_from: ~D[2026-08-01], date_to: ~D[2026-08-31])
+
+      params = Query.to_params(filters)
+
+      assert params["dateRange"]["from"] == "2026-08-01T00:00:00Z"
+
+      # Midnight as the end would silently exclude every invoice dated the 31st,
+      # which is the whole reason a Date is not just passed straight through.
+      assert params["dateRange"]["to"] =~ "2026-08-31T23:59:59"
+    end
+
+    test "a single-day Date range is not empty" do
+      filters =
+        Query.new(subject_type: :buyer, date_from: ~D[2026-08-15], date_to: ~D[2026-08-15])
+
+      {from, to} = Query.range(filters)
+
+      assert DateTime.compare(to, from) == :gt
+      assert DateTime.diff(to, from, :second) > 86_000
+    end
+
+    test "still rejects a backwards Date range" do
+      assert {:error, %EhKsef.Error{kind: :validation}} =
+               Query.new_safe(
+                 subject_type: :seller,
+                 date_from: ~D[2026-09-10],
+                 date_to: ~D[2026-09-01]
+               )
+    end
+
+    test "rejects an unknown subject type rather than passing it through" do
+      assert {:error, %NimbleOptions.ValidationError{key: :subject_type}} =
+               Query.new_safe(subject_type: :vendor, date_from: ~U[2026-08-01 00:00:00Z])
+    end
+  end
+
   describe "query_metadata/4" do
     test "sends paging and the filter body", ctx do
       test_pid = self()

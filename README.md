@@ -20,7 +20,7 @@ credential = EhKsef.Credential.KsefToken.new(nip: "5265877635", token: token)
 {:ok, session} = EhKsef.Auth.authenticate(config, credential)
 
 config
-|> EhKsef.Invoices.stream_metadata(session, subject_type: :subject2, date_from: since)
+|> EhKsef.Invoices.stream_metadata(session, subject_type: :buyer, date_from: since)
 |> Stream.each(&store/1)
 |> Stream.run()
 ```
@@ -140,9 +140,9 @@ and `redeem/3`.
 ```elixir
 {:ok, page} =
   EhKsef.Invoices.query_metadata(config, session,
-    subject_type: :subject2,          # invoices where you are the buyer
-    date_from: ~U[2026-08-01 00:00:00Z],
-    date_to: ~U[2026-08-31 23:59:59Z]
+    subject_type: :buyer,   # your purchases; :seller for your sales
+    date_from: ~D[2026-08-01],
+    date_to: ~D[2026-08-31]
   )
 
 page.invoices |> Enum.map(& &1.ksef_number)
@@ -156,7 +156,7 @@ wrong:
 ```elixir
 config
 |> EhKsef.Invoices.stream_metadata(session,
-     subject_type: :subject2,
+     subject_type: :buyer,
      date_from: last_cursor,
      date_type: :permanent_storage
    )

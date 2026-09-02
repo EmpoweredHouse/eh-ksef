@@ -11,6 +11,11 @@
 Metadata is cheap and enough to decide what you want; fetch the XML only for invoices
 you actually need, or export many at once.
 
+`:subject_type` says how you relate to the invoices: `:buyer` for your purchases,
+`:seller` for your sales. KSeF's own `:subject2` and `:subject1` mean the same and are
+still accepted. Dates accept a `Date` as well as a `DateTime` — `date_to: ~D[2026-08-31]`
+covers the whole of the 31st, not midnight at its start.
+
 ## Incremental sync
 
 Filter on `:permanent_storage`. It is the only date that moves monotonically forward.
@@ -22,7 +27,7 @@ def sync(config, session, cursor) do
   config
   |> EhKsef.Invoices.stream_metadata(
        session,
-       [subject_type: :subject2, date_from: cursor, date_type: :permanent_storage],
+       [subject_type: :buyer, date_from: cursor, date_type: :permanent_storage],
        stop_at_hwm: true
      )
   |> Enum.reduce(cursor, fn metadata, latest ->
