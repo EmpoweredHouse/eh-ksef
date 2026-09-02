@@ -73,6 +73,8 @@ All notable changes to this project are documented here. The format follows
 - `EhKsef.Server` — an optional headless HTTP service exposing the library over
   JSON, with RFC 7807 errors, a self-served OpenAPI description, and a one-shot
   invoice submission endpoint. Behind optional `:plug` and `:bandit` dependencies.
+  Its own field names are snake_case in both directions, matching the Elixir API
+  rather than KSeF's camelCase; enum *values* are accepted in either spelling.
 - `mix eh_ksef.server` for running the headless service in development, and
   `mix eh_ksef.check_endpoints` for diffing implemented endpoints against the
   bundled OpenAPI description.

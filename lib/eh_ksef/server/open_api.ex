@@ -68,11 +68,11 @@ defmodule EhKsef.Server.OpenAPI do
       "/v1/invoices/query" => %{
         "post" =>
           operation("Search invoice metadata",
-            body: "KSeF invoice query filters, in KSeF's own camelCase shape",
+            body: "Invoice query filters, in this service's snake_case field names",
             response: "A page of invoice metadata"
           )
       },
-      "/v1/invoices/{ksefNumber}" => %{
+      "/v1/invoices/{ksef_number}" => %{
         "get" => operation("Download one invoice", response: "The invoice XML")
       },
       "/v1/invoices" => %{
@@ -86,7 +86,7 @@ defmodule EhKsef.Server.OpenAPI do
       "/v1/invoices/exports" => %{
         "post" =>
           operation("Start an invoice export",
-            body: "KSeF invoice query filters",
+            body: "Invoice query filters",
             response: "The export reference and the AES key needed to decrypt the package"
           )
       },
