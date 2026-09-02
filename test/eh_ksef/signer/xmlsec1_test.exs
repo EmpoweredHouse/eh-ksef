@@ -27,15 +27,36 @@ defmodule EhKsef.Signer.Xmlsec1Test do
 
   setup_all do
     case System.find_executable("xmlsec1") do
-      nil -> {:ok, xmlsec1: nil}
-      path -> {:ok, xmlsec1: path}
+      nil -> {:ok, xmlsec1: nil, rsa_pss?: false}
+      path -> {:ok, xmlsec1: path, rsa_pss?: supports_rsa_pss?(path)}
     end
   end
 
-  setup %{xmlsec1: xmlsec1} do
-    if is_nil(xmlsec1) do
-      # Not a silent pass: an unavailable oracle should be visible in the output.
-      IO.puts(:stderr, "\n[skip] xmlsec1 is not installed; XAdES cross-verification skipped")
+  # Being installed is not the same as being able to check every algorithm: xmlsec1
+  # only gained the RSA-PSS transforms in 1.3, and the builds on older distributions
+  # cannot read a `#sha256-rsa-MGF1` SignatureMethod at all. Asking the tool what it
+  # supports keeps a missing oracle from reading as a broken signature.
+  defp supports_rsa_pss?(xmlsec1) do
+    case System.cmd(xmlsec1, ["--list-transforms"], stderr_to_stdout: true) do
+      {output, 0} -> String.contains?(output, "rsa-pss-sha256")
+      _unavailable -> false
+    end
+  end
+
+  setup %{xmlsec1: xmlsec1, rsa_pss?: rsa_pss?} do
+    # Not a silent pass: an unavailable oracle should be visible in the output.
+    cond do
+      is_nil(xmlsec1) ->
+        IO.puts(:stderr, "\n[skip] xmlsec1 is not installed; XAdES cross-verification skipped")
+
+      not rsa_pss? ->
+        IO.puts(
+          :stderr,
+          "\n[skip] this xmlsec1 has no RSA-PSS transform; only PKCS#1 v1.5 is cross-verified"
+        )
+
+      true ->
+        :ok
     end
 
     :ok
@@ -51,12 +72,16 @@ defmodule EhKsef.Signer.Xmlsec1Test do
       end
     end
 
-    test "RSA PKCS#1 v1.5 and RSA-PSS", %{xmlsec1: xmlsec1} do
+    test "RSA PKCS#1 v1.5 and RSA-PSS", %{xmlsec1: xmlsec1, rsa_pss?: rsa_pss?} do
       if xmlsec1 do
         key = X509.PrivateKey.new_rsa(2048)
 
         assert_verifies(xmlsec1, key, "rsa-pkcs1")
-        assert_verifies(xmlsec1, key, "rsa-pss", signature_algorithm: :rsa_pss)
+
+        # Only where the tool can actually read the transform; see `supports_rsa_pss?/1`.
+        if rsa_pss? do
+          assert_verifies(xmlsec1, key, "rsa-pss", signature_algorithm: :rsa_pss)
+        end
       end
     end
 
