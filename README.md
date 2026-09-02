@@ -66,6 +66,8 @@ config = EhKsef.new(environment: :test)
 | `EhKsef.Certificates` | KSeF certificate enrolment, retrieval and revocation |
 | `EhKsef.Invoices` | Searching, downloading and exporting invoices |
 | `EhKsef.Sending` | Sending invoices, and retrieving UPO |
+| `EhKsef.Permissions` | Reading and revoking permissions |
+| `EhKsef.Tokens` | KSeF token lifecycle |
 | `EhKsef.Invoice.Parser` / `EhKsef.Invoice.Builder` | FA(2)/FA(3) XML in and out |
 | `EhKsef.Error` | One normalized error type for every failure |
 
@@ -579,16 +581,17 @@ neither. See [`guides/server.md`](guides/server.md).
 
 ## What is covered
 
-Of the 59 endpoints in KSeF API v2, **34** are implemented:
+Of the 59 endpoints in KSeF API v2, **41** are implemented:
 
 | Area | Status |
 | --- | --- |
 | Authentication and sessions | ✅ complete |
 | KSeF certificates | ✅ complete |
+| KSeF tokens | ✅ complete |
 | Fetching invoices | ✅ complete |
 | Sending invoices, UPO | ✅ complete |
 | Public keys | ✅ complete |
-| Permissions (`/permissions/*`) | ⏳ planned |
+| Permissions (`/permissions/*`) | 🔄 reading and revoking; granting planned |
 | Peppol, rate limits, offline QR codes | ⏳ planned |
 
 `mix eh_ksef.check_endpoints` diffs what is implemented against `EhKsef.OpenAPI`, the

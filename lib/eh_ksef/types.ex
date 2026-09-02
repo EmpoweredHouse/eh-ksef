@@ -155,6 +155,23 @@ defmodule EhKsef.Types do
   @typedoc "Compression used for batch upload and export packages."
   @type compression :: :zip | :tar_gz
 
+  @typedoc """
+  Technical identifier of one granted permission — a 36-character UUID.
+
+  Returned by the `/permissions/query/*` endpoints, and the only handle that
+  identifies a grant to `EhKsef.Permissions.revoke/3`. Read a grant before revoking
+  it; there is no way to name one by its subject and scope.
+  """
+  @type permission_id :: String.t()
+
+  @typedoc """
+  Whether a granted permission is in force.
+
+  `:inactive` is not the same as revoked: an indirect grant lies dormant until the
+  delegating grant behind it exists, and becomes `:active` without being re-granted.
+  """
+  @type permission_state :: :active | :inactive
+
   # There is deliberately no `result(t)` alias here. Specs in this library spell
   # `{:ok, term()} | {:error, EhKsef.Error.t()}` out in full: several functions
   # return a three-element tuple or a bare `:ok`, so one alias would not cover the

@@ -34,6 +34,11 @@ defmodule EhKsef.Tokens.Token do
     * `:subunit_manage` — administer subordinate units.
     * `:enforcement_operations` — act as an enforcement authority.
     * `:introspection` — read the entity's own audit data.
+
+  These seven are what a *token* may carry, and the list is deliberately not the same
+  as `EhKsef.Permissions.Scope`, which has an eighth (`:vat_ue_manage`) that a token
+  cannot. The atoms coincide, so `:invoice_read` off a token and `:invoice_read` off a
+  grant compare equal; only the types differ.
   """
   @type permission ::
           :invoice_read

@@ -43,13 +43,15 @@ defmodule EhKsef.Limits do
     sessions: 1000,
     auth_sessions: 100,
     tokens: 100,
-    certificates: 50
+    certificates: 50,
+    permissions: 100
   }
   @query_result_cap 10_000
   @export_invoice_cap 10_000
   @export_size_cap_bytes 1024 * 1024 * 1024
   @export_part_max_bytes 50 * 1024 * 1024
   @export_status_retention_days 7
+  @permission_operation_retention_days 30
   @max_date_range_days 89
   @max_concurrent_exports 10
 
@@ -138,6 +140,7 @@ defmodule EhKsef.Limits do
   | `:auth_sessions` — `GET /auth/sessions` | 100 |
   | `:tokens` — `GET /tokens` | 100 |
   | `:certificates` — `POST /certificates/query` | 50 |
+  | `:permissions` — `POST /permissions/query/*` | 100 |
 
   ## Examples
 
@@ -146,6 +149,9 @@ defmodule EhKsef.Limits do
 
       iex> EhKsef.Limits.page_size_max(:certificates)
       50
+
+      iex> EhKsef.Limits.page_size_max(:permissions)
+      100
   """
   @spec page_size_max(atom()) :: pos_integer()
   def page_size_max(group) when is_map_key(@page_size_maxima, group),
@@ -257,6 +263,24 @@ defmodule EhKsef.Limits do
   """
   @spec export_status_retention_days() :: pos_integer()
   def export_status_retention_days, do: @export_status_retention_days
+
+  @doc """
+  How long `GET /permissions/operations/{referenceNumber}` keeps reporting on a
+  grant or revocation.
+
+  Past this, the status is gone and KSeF answers HTTP 410 — which says nothing about
+  whether the operation succeeded. Poll to a settled state rather than storing a
+  reference number to check later.
+
+  See [Odbieranie uprawnień](https://github.com/CIRFMF/ksef-api/blob/main/uprawnienia.md).
+
+  ## Examples
+
+      iex> EhKsef.Limits.permission_operation_retention_days()
+      30
+  """
+  @spec permission_operation_retention_days() :: pos_integer()
+  def permission_operation_retention_days, do: @permission_operation_retention_days
 
   @doc """
   Widest `dateRange` accepted by invoice queries, in days.
