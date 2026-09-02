@@ -19,7 +19,7 @@ if Code.ensure_loaded?(Plug.Router) do
     | `GET` | `/v1/status` | `EhKsef.Session.Server.session/1` | — |
     | `POST` | `/v1/invoices/query` | `EhKsef.Invoices.query_metadata/4` | `POST /invoices/query/metadata` |
     | `GET` | `/v1/invoices/:ksef_number` | `EhKsef.Invoices.get/3` | `GET /invoices/ksef/{ksefNumber}` |
-    | `POST` | `/v1/invoices` | `EhKsef.Sessions.*` | `POST /sessions/online*` |
+    | `POST` | `/v1/invoices` | `EhKsef.Sending.*` | `POST /sessions/online*` |
     | `POST` | `/v1/invoices/exports` | `EhKsef.Invoices.export/4` | `POST /invoices/exports` |
     | `GET` | `/v1/invoices/exports/:reference` | `EhKsef.Invoices.export_status/3` | `GET /invoices/exports/{ref}` |
     | `GET` | `/v1/certificates` | `EhKsef.Certificates.query/3` | `POST /certificates/query` |
@@ -124,11 +124,19 @@ if Code.ensure_loaded?(Plug.Router) do
 
     post "/v1/invoices/query" do
       with_session(conn, fn config, session ->
-        with {:ok, filters} <- EhKsef.Server.Params.query_filters(conn.body_params) do
-          EhKsef.Invoices.query_metadata(config, session, filters,
-            page_offset: integer_param(conn.body_params, "pageOffset", 0),
-            page_size: integer_param(conn.body_params, "pageSize", 100)
-          )
+        with {:ok, filters} <- EhKsef.Server.Params.query_filters(conn.body_params),
+             {:ok, page} <-
+               EhKsef.Invoices.query_metadata(config, session, filters,
+                 page_offset: integer_param(conn.body_params, "page_offset", 0),
+                 page_size: integer_param(conn.body_params, "page_size", 100)
+               ) do
+          {:ok,
+           %{
+             invoices: page.invoices,
+             has_more: page.has_more?,
+             truncated: page.truncated?,
+             permanent_storage_hwm_date: page.permanent_storage_hwm_date
+           }}
         end
       end)
     end
@@ -142,17 +150,13 @@ if Code.ensure_loaded?(Plug.Router) do
     post "/v1/invoices/exports" do
       with_session(conn, fn config, session ->
         with {:ok, filters} <- EhKsef.Server.Params.query_filters(conn.body_params),
-             {:ok, export, encryption} <-
-               EhKsef.Invoices.export_with_encryption(config, session, filters) do
+             {:ok, export} <- EhKsef.Invoices.export(config, session, filters) do
           # The caller needs the key to decrypt the package, and KSeF does not
           # store it. Returning it is the whole point of the endpoint.
           {:ok,
            %{
              reference_number: export.reference_number,
-             encryption: %{
-               key: Base.encode64(encryption.key),
-               iv: Base.encode64(encryption.iv)
-             }
+             encryption: export.encryption
            }}
         end
       end)
@@ -180,7 +184,10 @@ if Code.ensure_loaded?(Plug.Router) do
       with_session(conn, fn config, session ->
         with {:ok, certificates, has_more?} <- EhKsef.Certificates.query(config, session) do
           {:ok,
-           %{certificates: Enum.map(certificates, &certificate_json/1), has_more?: has_more?}}
+           %{
+             certificates: Enum.map(certificates, &certificate_json/1),
+             has_more: has_more?
+           }}
         end
       end)
     end
@@ -289,8 +296,7 @@ if Code.ensure_loaded?(Plug.Router) do
     end
 
     @spec respond(Plug.Conn.t(), term()) :: Plug.Conn.t()
-    defp respond(conn, {:ok, payload}),
-      do: send_json(conn, 200, EhKsef.Server.View.render(payload))
+    defp respond(conn, {:ok, payload}), do: send_json(conn, 200, payload)
 
     defp respond(conn, {:xml, xml}) do
       conn
@@ -305,7 +311,7 @@ if Code.ensure_loaded?(Plug.Router) do
     defp send_json(conn, status, payload) do
       conn
       |> Plug.Conn.put_resp_content_type("application/json")
-      |> Plug.Conn.send_resp(status, Jason.encode!(payload))
+      |> Plug.Conn.send_resp(status, Jason.encode!(EhKsef.Server.JSON.normalize(payload)))
     end
 
     # Errors are rendered as RFC 7807, the format KSeF itself uses, so a client
@@ -321,7 +327,7 @@ if Code.ensure_loaded?(Plug.Router) do
           status: status,
           detail: error.message,
           code: error.code,
-          traceId: error.trace_id,
+          trace_id: error.trace_id,
           errors: Enum.map(error.details, &Map.take(&1, [:code, :description]))
         })
       )

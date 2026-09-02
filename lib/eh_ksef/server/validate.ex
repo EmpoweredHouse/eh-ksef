@@ -60,17 +60,14 @@ if Code.ensure_loaded?(Plug.Router) do
 
     @spec parameter_errors(Plug.Conn.t(), Registry.operation()) :: [String.t()]
     defp parameter_errors(conn, operation) do
-      path_keys = Registry.path_param_keys(operation)
-
       Enum.flat_map(operation.parameters, fn parameter ->
-        {source, key} =
-          case parameter.in do
-            :query -> {conn.query_params, parameter.name}
-            # The document's `{ksefNumber}` is `conn.path_params["ksef_number"]`.
-            :path -> {conn.path_params, Map.get(path_keys, parameter.name, parameter.name)}
-          end
+        # A path parameter is spelled the same in the document and in the route, because
+        # both follow the service's snake_case rule. `EhKsef.Server.OpenAPITest` asserts
+        # they keep agreeing — if they ever diverge, the lookup below would silently find
+        # nothing and skip validation rather than fail.
+        source = if parameter.in == :query, do: conn.query_params, else: conn.path_params
 
-        case Map.fetch(source, key) do
+        case Map.fetch(source, parameter.name) do
           {:ok, value} -> parameter_error(value, parameter)
           :error -> missing_parameter_error(parameter)
         end

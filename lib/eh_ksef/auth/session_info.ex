@@ -3,7 +3,7 @@ defmodule EhKsef.Auth.SessionInfo do
   One authentication session as reported by `GET /auth/sessions`.
 
   This describes a *session* — an authentication that produced a token pair — not
-  a sending session (`EhKsef.Sessions`). KSeF keeps these listed for as long as the
+  a sending session (`EhKsef.Sending`). KSeF keeps these listed for as long as the
   refresh token lives, which lets you find and revoke sessions opened elsewhere.
 
   ## Reference

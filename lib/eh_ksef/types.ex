@@ -2,7 +2,7 @@ defmodule EhKsef.Types do
   @moduledoc """
   Shared named types used across the whole library.
 
-  Every public function in `KSeF.*` spells its arguments with these types rather
+  Every public function in `EhKsef.*` spells its arguments with these types rather
   than a bare `t:String.t/0`. Two strings that mean different things — a NIP and a
   KSeF number, an access token and a refresh token — are different types here, so
   transposing them is a Dialyzer error rather than an HTTP 400 from the Ministry
@@ -155,8 +155,8 @@ defmodule EhKsef.Types do
   @typedoc "Compression used for batch upload and export packages."
   @type compression :: :zip | :tar_gz
 
-  @typedoc """
-  Result of an operation that can fail with a structured KSeF error.
-  """
-  @type result(t) :: {:ok, t} | {:error, EhKsef.Error.t()}
+  # There is deliberately no `result(t)` alias here. Specs in this library spell
+  # `{:ok, term()} | {:error, EhKsef.Error.t()}` out in full: several functions
+  # return a three-element tuple or a bare `:ok`, so one alias would not cover the
+  # API, and a half-applied one is worse than none.
 end

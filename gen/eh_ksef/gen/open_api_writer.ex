@@ -178,9 +178,26 @@ defmodule EhKsef.Gen.OpenAPIWriter do
       tag: #{inspect(operation.tag)},
       summary: #{inspect(operation.summary)},
       docs_url: #{inspect(operation.docs_url)},
-      rate_limit: #{inspect(operation.rate_limit)}
+      rate_limit: #{rate_limit_literal(operation.rate_limit)}
     }
     """
     |> String.trim()
+  end
+
+  # Written out field by field rather than through `inspect/1`. Map key order is not
+  # part of `inspect`'s contract, and letting it decide made the generated file differ
+  # between runs — which would put `mix eh_ksef.gen --check` and `mix format` in a fight
+  # that CI loses. This also reads in the order the limits are published: per second,
+  # per minute, per hour.
+  @spec rate_limit_literal(map() | nil) :: String.t()
+  defp rate_limit_literal(nil), do: "nil"
+
+  defp rate_limit_literal(rate_limit) do
+    fields =
+      Enum.map_join([:per_second, :per_minute, :per_hour, :group], ", ", fn field ->
+        "#{field}: #{inspect(Map.fetch!(rate_limit, field))}"
+      end)
+
+    "%{" <> fields <> "}"
   end
 end

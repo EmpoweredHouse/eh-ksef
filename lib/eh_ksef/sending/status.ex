@@ -1,4 +1,4 @@
-defmodule EhKsef.Sessions.SessionInfo do
+defmodule EhKsef.Sending.Status do
   @moduledoc """
   The state of a sending session, from `GET /sessions/{referenceNumber}`.
 
@@ -53,7 +53,7 @@ defmodule EhKsef.Sessions.SessionInfo do
       ...>   "failedInvoiceCount" => 1,
       ...>   "upo" => %{"pages" => [%{"referenceNumber" => "20260901-UP-ABC"}]}
       ...> }
-      iex> {:ok, info} = EhKsef.Sessions.SessionInfo.from_api(body, "20260901-SE-ABC")
+      iex> {:ok, info} = EhKsef.Sending.Status.from_api(body, "20260901-SE-ABC")
       iex> {info.successful_invoice_count, info.upo_reference_numbers}
       {2, ["20260901-UP-ABC"]}
   """
@@ -80,10 +80,10 @@ defmodule EhKsef.Sessions.SessionInfo do
 
   ## Examples
 
-      iex> EhKsef.Sessions.SessionInfo.finished?(%EhKsef.Sessions.SessionInfo{reference_number: "r", status_code: 200})
+      iex> EhKsef.Sending.Status.finished?(%EhKsef.Sending.Status{reference_number: "r", status_code: 200})
       true
 
-      iex> EhKsef.Sessions.SessionInfo.finished?(%EhKsef.Sessions.SessionInfo{reference_number: "r", status_code: 150})
+      iex> EhKsef.Sending.Status.finished?(%EhKsef.Sending.Status{reference_number: "r", status_code: 150})
       false
   """
   @spec finished?(t()) :: boolean()
@@ -98,7 +98,7 @@ defmodule EhKsef.Sessions.SessionInfo do
 
   ## Examples
 
-      iex> EhKsef.Sessions.SessionInfo.failed?(%EhKsef.Sessions.SessionInfo{reference_number: "r", status_code: 445})
+      iex> EhKsef.Sending.Status.failed?(%EhKsef.Sending.Status{reference_number: "r", status_code: 445})
       true
   """
   @spec failed?(t()) :: boolean()

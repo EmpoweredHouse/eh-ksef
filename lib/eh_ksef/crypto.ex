@@ -92,17 +92,15 @@ defmodule EhKsef.Crypto do
   Generates an encryption using the Ministry of Finance key fetched from the
   configured `EhKsef.KeyStore`.
 
-  Most of the time you do not need this: `EhKsef.Sessions.open_online/3`,
-  `EhKsef.Sessions.open_batch/5` and `EhKsef.Invoices.export/4` all generate one for
-  you. Reach for it when you need the key *before* opening the session — batch
-  sending does, because every part is encrypted before the package is declared.
+  Most of the time you do not need this: `EhKsef.Sending.open_interactive/3`,
+  `EhKsef.Sending.prepare_package/3` and `EhKsef.Invoices.export/4` all generate one
+  for you and hand it back. Reach for it only to reuse one key across several calls,
+  or to supply a key from your own source.
 
   ## Examples
 
       {:ok, encryption} = EhKsef.Crypto.generate_encryption(config)
-      {:ok, parts} = EhKsef.Sessions.prepare_package(config, archive, encryption)
-      {:ok, sending} = EhKsef.Sessions.open_batch(config, session, archive, parts,
-                         encryption: encryption)
+      {:ok, package} = EhKsef.Sending.prepare_package(config, archive, encryption: encryption)
   """
   @spec generate_encryption(EhKsef.Config.t()) ::
           {:ok, Encryption.t()} | {:error, EhKsef.Error.t()}

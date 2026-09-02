@@ -63,8 +63,8 @@ defmodule EhKsef.Server.ValidateTest do
 
   defp valid_filters do
     %{
-      "subjectType" => "Subject2",
-      "dateRange" => %{"dateType" => "PermanentStorage", "from" => "2026-08-01T00:00:00Z"}
+      "subject_type" => "subject2",
+      "date_range" => %{"date_type" => "permanent_storage", "from" => "2026-08-01T00:00:00Z"}
     }
   end
 
@@ -125,7 +125,7 @@ defmodule EhKsef.Server.ValidateTest do
       # Validating before authenticating would tell an anonymous caller what the body
       # should look like.
       conn =
-        conn(:post, "/v1/invoices/query", Jason.encode!(%{"subjectType" => 5}))
+        conn(:post, "/v1/invoices/query", Jason.encode!(%{"subject_type" => 5}))
         |> Conn.put_req_header("content-type", "application/json")
         |> call(opts)
 
@@ -143,26 +143,29 @@ defmodule EhKsef.Server.ValidateTest do
   describe "body validation" do
     test "rejects a wrong type with a Problem naming the field", %{opts: opts} do
       conn =
-        post_json(%{"subjectType" => 5, "dateRange" => %{"from" => "2026-08-01T00:00:00Z"}}, opts)
+        post_json(
+          %{"subject_type" => 5, "date_range" => %{"from" => "2026-08-01T00:00:00Z"}},
+          opts
+        )
 
       assert conn.status == 400
       assert ["application/problem+json" <> _charset] = Conn.get_resp_header(conn, "content-type")
       assert %{"title" => "validation", "detail" => detail} = Jason.decode!(conn.resp_body)
-      assert detail =~ "subjectType"
+      assert detail =~ "subject_type"
     end
 
     test "rejects a missing required field", %{opts: opts} do
-      conn = post_json(%{"dateRange" => %{"from" => "2026-08-01T00:00:00Z"}}, opts)
+      conn = post_json(%{"date_range" => %{"from" => "2026-08-01T00:00:00Z"}}, opts)
 
       assert conn.status == 400
-      assert Jason.decode!(conn.resp_body)["detail"] =~ "subjectType is required"
+      assert Jason.decode!(conn.resp_body)["detail"] =~ "subject_type is required"
     end
 
     test "rejects a nested required field by its full path", %{opts: opts} do
-      conn = post_json(%{"subjectType" => "Subject2", "dateRange" => %{}}, opts)
+      conn = post_json(%{"subject_type" => "subject2", "date_range" => %{}}, opts)
 
       assert conn.status == 400
-      assert Jason.decode!(conn.resp_body)["detail"] =~ "dateRange.from is required"
+      assert Jason.decode!(conn.resp_body)["detail"] =~ "date_range.from is required"
     end
 
     test "rejects a timestamp the parser would also reject", %{opts: opts} do
@@ -170,7 +173,7 @@ defmodule EhKsef.Server.ValidateTest do
       # hand-rolled rather than a library with its own date-time regex.
       conn =
         post_json(
-          %{"subjectType" => "Subject2", "dateRange" => %{"from" => "last Tuesday"}},
+          %{"subject_type" => "subject2", "date_range" => %{"from" => "last Tuesday"}},
           opts
         )
 
@@ -179,7 +182,7 @@ defmodule EhKsef.Server.ValidateTest do
     end
 
     test "reports every problem at once", %{opts: opts} do
-      conn = post_json(%{"dateRange" => %{"from" => "nope"}}, opts)
+      conn = post_json(%{"date_range" => %{"from" => "nope"}}, opts)
 
       assert conn.status == 400
       assert %{"errors" => errors} = Jason.decode!(conn.resp_body)
@@ -191,7 +194,7 @@ defmodule EhKsef.Server.ValidateTest do
       # is that both paths render the same error shape.
       conn =
         post_json(
-          %{"subjectType" => "Everyone", "dateRange" => %{"from" => "2026-08-01T00:00:00Z"}},
+          %{"subject_type" => "everyone", "date_range" => %{"from" => "2026-08-01T00:00:00Z"}},
           opts
         )
 
@@ -208,7 +211,7 @@ defmodule EhKsef.Server.ValidateTest do
     test "ignores unknown properties, because KSeF adds fields", %{opts: opts} do
       stub_page()
 
-      body = Map.put(valid_filters(), "somethingKSeFAddedLater", "value")
+      body = Map.put(valid_filters(), "something_ksef_added_later", "value")
 
       assert post_json(body, opts).status == 200
     end
@@ -220,13 +223,13 @@ defmodule EhKsef.Server.ValidateTest do
       # failing a search, and an existing regression test depends on it.
       stub_page()
 
-      assert post_json(Map.put(valid_filters(), "pageSize", "abc"), opts).status == 200
+      assert post_json(Map.put(valid_filters(), "page_size", "abc"), opts).status == 200
     end
 
     test "an integer pageSize is accepted", %{opts: opts} do
       stub_page()
 
-      assert post_json(Map.put(valid_filters(), "pageSize", 25), opts).status == 200
+      assert post_json(Map.put(valid_filters(), "page_size", 25), opts).status == 200
     end
   end
 
@@ -235,13 +238,13 @@ defmodule EhKsef.Server.ValidateTest do
       # This used to fall through to FA(3) — issuing a legal document under a schema
       # the caller did not ask for.
       conn =
-        conn(:post, "/v1/invoices?formCode=nonsense", "<Faktura/>")
+        conn(:post, "/v1/invoices?form_code=nonsense", "<Faktura/>")
         |> Conn.put_req_header("content-type", "application/xml")
         |> authorized()
         |> call(opts)
 
       assert conn.status == 400
-      assert Jason.decode!(conn.resp_body)["detail"] =~ "formCode"
+      assert Jason.decode!(conn.resp_body)["detail"] =~ "form_code"
     end
 
     test "rejects a wait value that was previously read as false", %{opts: opts} do
@@ -261,7 +264,7 @@ defmodule EhKsef.Server.ValidateTest do
       end)
 
       conn =
-        conn(:post, "/v1/invoices?wait=false&formCode=FA_RR", "<Faktura/>")
+        conn(:post, "/v1/invoices?wait=false&form_code=FA_RR", "<Faktura/>")
         |> Conn.put_req_header("content-type", "application/xml")
         |> authorized()
         |> call(opts)

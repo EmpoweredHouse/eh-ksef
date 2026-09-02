@@ -9,7 +9,7 @@ defmodule EhKsef.Invoices do
   | --- | --- |
   | `query_metadata/4` | You want one page of summaries and will drive paging yourself |
   | `stream_metadata/3` | You want *all* matching invoices — this handles paging and truncation |
-  | `export/4` + `download_export/4` | You want the XML of many invoices at once |
+  | `export/4` + `download_export/3` | You want the XML of many invoices at once |
 
   Fetching XML one invoice at a time with `get/3` is fine for a handful and wasteful
   for thousands; that is what export is for.
@@ -59,8 +59,15 @@ defmodule EhKsef.Invoices do
   ## Options
 
     * `:page_offset` — zero-based. Default `0`.
-    * `:page_size` — up to 100 (`EhKsef.Limits.metadata_page_max_size/0`). Default `100`.
+    * `:page_size` — between 10 and 250; see `EhKsef.Limits.page_size_max/1`.
+      KSeF refuses anything outside that range with an opaque code 21405, so it is
+      checked here first.
     * `:sort_order` — `:asc` (default) or `:desc`. Use `:asc` for incremental sync.
+
+  The filters' date range is checked the same way and for the same reason: a span
+  wider than `EhKsef.Limits.max_date_range_days/0` earns the identical code 21405,
+  naming no field, so it fails locally instead. Pass a wide range to
+  `stream_metadata/4`, which chunks it.
 
   ## Examples
 
@@ -72,24 +79,14 @@ defmodule EhKsef.Invoices do
   def query_metadata(%EhKsef.Config{} = config, %Session{} = session, filters, opts \\ []) do
     filters = Query.new(filters)
     page_size = Keyword.get(opts, :page_size, @default_page_size)
+    {date_from, date_to} = Query.range(filters)
 
-    with :ok <- check_page_size(page_size) do
+    # The range width is checked here rather than in `Query.new/1` because a wide
+    # range is legitimate input to `stream_metadata/4`, which chunks it. Only a
+    # request about to be sent as one query has to fit inside the window.
+    with :ok <- EhKsef.Limits.check_page_size(page_size, :invoice_metadata),
+         :ok <- EhKsef.Limits.check_date_range(date_from, date_to) do
       do_query_metadata(config, session, filters, opts, page_size)
-    end
-  end
-
-  @spec check_page_size(integer()) :: :ok | {:error, EhKsef.Error.t()}
-  defp check_page_size(page_size) do
-    max = EhKsef.Limits.metadata_page_max_size()
-
-    if page_size in 1..max do
-      :ok
-    else
-      {:error,
-       EhKsef.Error.new(
-         :validation,
-         "page_size must be between 1 and #{max}, got #{page_size}"
-       )}
     end
   end
 
@@ -202,6 +199,34 @@ defmodule EhKsef.Invoices do
   end
 
   @doc """
+  Downloads one invoice and parses it, returning both the XML and the struct.
+
+  `get/3` followed by `EhKsef.Invoice.Parser.parse/2`, which is what almost every
+  caller does. The XML is returned alongside the struct rather than replaced by it:
+  it is the document KSeF actually issued, and the parser covers the common path of a
+  schema with hundreds of optional elements. Keep the XML, index the struct.
+
+  ## Options
+
+  Passed to `EhKsef.Invoice.Parser.parse/2`.
+
+  ## Examples
+
+      {:ok, xml, invoice} = EhKsef.Invoices.get_and_parse(config, session, ksef_number)
+
+      archive(xml)
+      index(invoice.number, invoice.gross_amount)
+  """
+  @spec get_and_parse(EhKsef.Config.t(), Session.t(), EhKsef.Types.ksef_number(), keyword()) ::
+          {:ok, binary(), EhKsef.Invoice.t()} | {:error, EhKsef.Error.t()}
+  def get_and_parse(%EhKsef.Config{} = config, %Session{} = session, ksef_number, opts \\ []) do
+    with {:ok, xml} <- get(config, session, ksef_number),
+         {:ok, invoice} <- EhKsef.Invoice.Parser.parse(xml, opts) do
+      {:ok, xml, invoice}
+    end
+  end
+
+  @doc """
   Starts an asynchronous export of every invoice matching the filters.
 
   Calls `POST /invoices/exports`
@@ -209,51 +234,45 @@ defmodule EhKsef.Invoices do
   Requires the `InvoiceRead` permission. At most
   `EhKsef.Limits.max_concurrent_exports/0` may run at once per context.
 
-  You supply the encryption: KSeF builds the package, encrypts each part with your
-  AES key, and hands back URLs. **Keep the `EhKsef.Crypto.Encryption` you passed in** —
-  without it the package cannot be decrypted, and KSeF does not store your key.
+  KSeF builds the package, encrypts each part with an AES key, and hands back URLs.
+  **It does not store the key.** Without it the package is unreadable, with no
+  recovery and no error until you try to decrypt — so the key is returned on the
+  `EhKsef.Invoices.Export`, whether you supplied it or it was generated for you, and
+  `download_export/3` reads it from there.
+
+  Persist `export.encryption` if the download happens in another process or a later
+  run. It is the only copy in existence.
+
+  The filters' date range may be no wider than `EhKsef.Limits.max_date_range_days/0`,
+  checked locally as it is for `query_metadata/4`. Cover a longer span with one export
+  per window. This endpoint nests the same `InvoiceQueryFilters` schema as
+  `POST /invoices/query/metadata`, where a wider range is answered with an opaque
+  code 21405; the width rule has been confirmed in production for that endpoint and
+  is applied here on the strength of the shared schema.
 
   ## Options
 
-    * `:encryption` — a `EhKsef.Crypto.Encryption`. Generated automatically if omitted,
-      in which case use `export_with_encryption/4` to get it back.
+    * `:encryption` — a `EhKsef.Crypto.Encryption`. Generated if omitted, and either
+      way returned on the export.
     * `:only_metadata` — package only `_metadata.json`, without the invoice XML.
     * `:compression` — `:zip` (default) or `:tar_gz`.
 
   ## Examples
 
-      {:ok, certificate} = EhKsef.KeyStore.fetch(config, :symmetric_key_encryption)
-      {:ok, encryption} = EhKsef.Crypto.generate_encryption(config, certificate)
-
-      {:ok, export} = EhKsef.Invoices.export(config, session, filters, encryption: encryption)
+      {:ok, export} = EhKsef.Invoices.export(config, session, filters)
       {:ok, ready} = EhKsef.Invoices.await_export(config, session, export)
-      {:ok, invoices} = EhKsef.Invoices.download_export(config, ready, encryption)
+      {:ok, package} = EhKsef.Invoices.download_export(config, ready)
   """
   @spec export(EhKsef.Config.t(), Session.t(), Query.t() | keyword(), keyword()) ::
           {:ok, Export.t()} | {:error, EhKsef.Error.t()}
   def export(%EhKsef.Config{} = config, %Session{} = session, filters, opts \\ []) do
-    with {:ok, export, _encryption} <- export_with_encryption(config, session, filters, opts) do
-      {:ok, export}
-    end
-  end
-
-  @doc """
-  Like `export/4`, but also returns the encryption used — including when it was
-  generated for you.
-
-  Prefer this when you did not supply `:encryption`: the package is undecryptable
-  without it.
-
-  ## Examples
-
-      {:ok, export, encryption} = EhKsef.Invoices.export_with_encryption(config, session, filters)
-  """
-  @spec export_with_encryption(EhKsef.Config.t(), Session.t(), Query.t() | keyword(), keyword()) ::
-          {:ok, Export.t(), Encryption.t()} | {:error, EhKsef.Error.t()}
-  def export_with_encryption(%EhKsef.Config{} = config, %Session{} = session, filters, opts \\ []) do
     filters = Query.new(filters)
+    {date_from, date_to} = Query.range(filters)
 
-    with {:ok, encryption} <- resolve_encryption(config, opts) do
+    # Checked before `resolve_encryption/2`, so a range this function is going to
+    # refuse never mints a key that is then dropped.
+    with :ok <- EhKsef.Limits.check_date_range(date_from, date_to),
+         {:ok, encryption} <- resolve_encryption(config, opts) do
       body =
         EhKsef.Util.compact(%{
           "encryption" => Encryption.to_params(encryption),
@@ -267,7 +286,7 @@ defmodule EhKsef.Invoices do
       |> EhKsef.HTTP.request(config)
       |> decode_with(&Export.from_submission/1)
       |> case do
-        {:ok, export} -> {:ok, export, encryption}
+        {:ok, export} -> {:ok, %Export{export | encryption: encryption}}
         {:error, _reason} = error -> error
       end
     end
@@ -293,8 +312,13 @@ defmodule EhKsef.Invoices do
           {:ok, Export.t()} | {:error, EhKsef.Error.t()}
   def export_status(config, session, export_or_reference)
 
-  def export_status(%EhKsef.Config{} = config, %Session{} = session, %Export{} = export),
-    do: export_status(config, session, export.reference_number)
+  # Passing the struct back keeps the key: a status poll that dropped it would hand
+  # back an export whose package can no longer be decrypted.
+  def export_status(%EhKsef.Config{} = config, %Session{} = session, %Export{} = export) do
+    with {:ok, refreshed} <- export_status(config, session, export.reference_number) do
+      {:ok, %Export{refreshed | encryption: export.encryption}}
+    end
+  end
 
   def export_status(%EhKsef.Config{} = config, %Session{} = session, reference_number)
       when is_binary(reference_number) do
@@ -352,9 +376,12 @@ defmodule EhKsef.Invoices do
   A truncated export is reported, not hidden: check `:truncated?` and start another
   export anchored at `EhKsef.Invoices.Export.resume_from/2`.
 
+  The key comes from the export itself, so there is no second copy to keep in step.
+  An export reconstructed by hand, without one, is refused rather than attempted.
+
   ## Examples
 
-      {:ok, package} = EhKsef.Invoices.download_export(config, ready, encryption)
+      {:ok, package} = EhKsef.Invoices.download_export(config, ready)
 
       for {ksef_number, xml} <- package.invoices do
         File.write!("\#{ksef_number}.xml", xml)
@@ -362,13 +389,24 @@ defmodule EhKsef.Invoices do
 
       if package.truncated?, do: continue_from(EhKsef.Invoices.Export.resume_from(ready, :permanent_storage))
   """
-  @spec download_export(EhKsef.Config.t(), Export.t(), Encryption.t(), keyword()) ::
+  @spec download_export(EhKsef.Config.t(), Export.t(), keyword()) ::
           {:ok, map()} | {:error, EhKsef.Error.t()}
+  def download_export(config, export, opts \\ [])
+
+  def download_export(%EhKsef.Config{}, %Export{encryption: nil} = export, _opts) do
+    {:error,
+     EhKsef.Error.new(
+       :validation,
+       "export #{export.reference_number} carries no encryption key, so its package " <>
+         "cannot be decrypted. KSeF does not store the key — only the caller that " <>
+         "started the export has it, on `export.encryption`."
+     )}
+  end
+
   def download_export(
         %EhKsef.Config{} = config,
-        %Export{} = export,
-        %Encryption{} = encryption,
-        opts \\ []
+        %Export{encryption: %Encryption{} = encryption} = export,
+        opts
       ) do
     with {:ok, archive} <- download_parts(config, export, encryption),
          {:ok, entries} <- unpack(archive) do

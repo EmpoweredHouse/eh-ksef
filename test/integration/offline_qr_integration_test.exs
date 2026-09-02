@@ -43,15 +43,15 @@ defmodule EhKsef.OfflineQRIntegrationTest do
       number = "OFFLINE/#{System.unique_integer([:positive])}"
       xml = sample_invoice(nip, number: number)
 
-      assert {:ok, sending} = Sessions.open_online(config, session, form_code: :fa3)
-      on_exit(fn -> Sessions.close(config, session, sending) end)
+      assert {:ok, sending} = Sending.open_interactive(config, session, form_code: :fa3)
+      on_exit(fn -> Sending.close(config, session, sending) end)
 
       assert {:ok, submitted} =
-               Sessions.send_invoice(config, session, sending, xml, offline_mode: true)
+               Sending.send_invoice(config, session, sending, xml, offline_mode: true)
 
       accepted =
         await!(
-          fn -> Sessions.invoice_status(config, session, sending, submitted.reference_number) end,
+          fn -> Sending.invoice_status(config, session, sending, submitted.reference_number) end,
           fn status -> status.status_code >= 200 end,
           timeout: :timer.minutes(5),
           interval: 3_000
@@ -203,14 +203,14 @@ defmodule EhKsef.OfflineQRIntegrationTest do
   end
 
   defp send_and_await(config, session, xml) do
-    {:ok, sending} = Sessions.open_online(config, session, form_code: :fa3)
-    on_exit(fn -> Sessions.close(config, session, sending) end)
+    {:ok, sending} = Sending.open_interactive(config, session, form_code: :fa3)
+    on_exit(fn -> Sending.close(config, session, sending) end)
 
-    {:ok, submitted} = Sessions.send_invoice(config, session, sending, xml)
+    {:ok, submitted} = Sending.send_invoice(config, session, sending, xml)
 
     accepted =
       await!(
-        fn -> Sessions.invoice_status(config, session, sending, submitted.reference_number) end,
+        fn -> Sending.invoice_status(config, session, sending, submitted.reference_number) end,
         fn status -> status.status_code >= 200 end,
         timeout: :timer.minutes(5),
         interval: 3_000

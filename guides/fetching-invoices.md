@@ -11,6 +11,11 @@
 Metadata is cheap and enough to decide what you want; fetch the XML only for invoices
 you actually need, or export many at once.
 
+`:subject_type` says how you relate to the invoices: `:buyer` for your purchases,
+`:seller` for your sales. KSeF's own `:subject2` and `:subject1` mean the same and are
+still accepted. Dates accept a `Date` as well as a `DateTime` — `date_to: ~D[2026-08-31]`
+covers the whole of the 31st, not midnight at its start.
+
 ## Incremental sync
 
 Filter on `:permanent_storage`. It is the only date that moves monotonically forward.
@@ -22,7 +27,7 @@ def sync(config, session, cursor) do
   config
   |> EhKsef.Invoices.stream_metadata(
        session,
-       [subject_type: :subject2, date_from: cursor, date_type: :permanent_storage],
+       [subject_type: :buyer, date_from: cursor, date_type: :permanent_storage],
        stop_at_hwm: true
      )
   |> Enum.reduce(cursor, fn metadata, latest ->
@@ -67,14 +72,19 @@ end
 ## Exports
 
 ```elixir
-{:ok, export, encryption} = EhKsef.Invoices.export_with_encryption(config, session, filters)
+{:ok, export} = EhKsef.Invoices.export(config, session, filters)
 {:ok, ready} = EhKsef.Invoices.await_export(config, session, export, timeout: 600_000)
-{:ok, package} = EhKsef.Invoices.download_export(config, ready, encryption)
+{:ok, package} = EhKsef.Invoices.download_export(config, ready)
 ```
 
-**Keep the `encryption`.** KSeF does not store your key, and the package is
-undecryptable without it. `export_with_encryption/4` exists precisely so the generated
-key is not lost.
+**KSeF does not store your key**, and the package is undecryptable without it — with
+no recovery, and no error until you try. So the key rides on the export itself, as
+`export.encryption`, whether you supplied it or it was generated for you, and
+`download_export/3` reads it from there. There is no second copy to keep in step, and
+no way to start an export whose key you never received.
+
+Persist `export.encryption` if the download happens in another process or a later run.
+It is a live secret, and is redacted from `inspect/2`.
 
 An export stops at 10 000 invoices or 1 GB compressed. When it does,
 `package.truncated?` is true and the next export should be anchored at
@@ -82,9 +92,9 @@ An export stops at 10 000 invoices or 1 GB compressed. When it does,
 
 ```elixir
 def export_all(config, session, filters, acc \\ []) do
-  {:ok, export, encryption} = EhKsef.Invoices.export_with_encryption(config, session, filters)
+  {:ok, export} = EhKsef.Invoices.export(config, session, filters)
   {:ok, ready} = EhKsef.Invoices.await_export(config, session, export)
-  {:ok, package} = EhKsef.Invoices.download_export(config, ready, encryption)
+  {:ok, package} = EhKsef.Invoices.download_export(config, ready)
 
   acc = [package.invoices | acc]
 

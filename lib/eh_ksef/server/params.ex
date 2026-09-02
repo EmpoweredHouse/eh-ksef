@@ -6,30 +6,47 @@ defmodule EhKsef.Server.Params do
   bad request produces a clear `:validation` error rather than a `FunctionClauseError`
   from deep inside a route.
 
-  Keys are accepted in KSeF's own camelCase spelling, so a client that already
-  speaks to KSeF needs no translation layer of its own.
+  Field names are this service's own — snake_case, matching the Elixir API rather
+  than KSeF's camelCase. Enum *values* are accepted in either spelling, because a
+  client that copied `"PermanentStorage"` out of the Ministry's documentation is
+  not making a mistake.
   """
 
   @subject_types %{
+    "subject1" => :subject1,
+    "subject2" => :subject2,
+    "subject3" => :subject3,
+    "subject_authorized" => :subject_authorized,
     "Subject1" => :subject1,
     "Subject2" => :subject2,
     "Subject3" => :subject3,
     "SubjectAuthorized" => :subject_authorized
   }
 
+  @subject_type_names ~w(subject1 subject2 subject3 subject_authorized)
+
   @date_types %{
+    "issue" => :issue,
+    "invoicing" => :invoicing,
+    "permanent_storage" => :permanent_storage,
     "Issue" => :issue,
     "Invoicing" => :invoicing,
     "PermanentStorage" => :permanent_storage
   }
 
+  @date_type_names ~w(issue invoicing permanent_storage)
+
   @doc """
-  The `subjectType` values this service accepts, in KSeF's own spelling.
+  Every `subject_type` value this service accepts, in both spellings.
 
   `EhKsef.Server.OpenAPI.Schemas` publishes these as the enum in the request schema, so
-  the documented contract and the accepted values cannot drift apart.
+  the documented contract cannot promise less than the service accepts. The snake_case
+  form is this service's own; KSeF's spelling is accepted alongside it.
 
   ## Examples
+
+      iex> "subject2" in EhKsef.Server.Params.subject_types()
+      true
 
       iex> "Subject2" in EhKsef.Server.Params.subject_types()
       true
@@ -38,9 +55,12 @@ defmodule EhKsef.Server.Params do
   def subject_types, do: Map.keys(@subject_types)
 
   @doc """
-  The `dateRange.dateType` values this service accepts, in KSeF's own spelling.
+  Every `date_range.date_type` value this service accepts, in both spellings.
 
   ## Examples
+
+      iex> "permanent_storage" in EhKsef.Server.Params.date_types()
+      true
 
       iex> "PermanentStorage" in EhKsef.Server.Params.date_types()
       true
@@ -51,19 +71,24 @@ defmodule EhKsef.Server.Params do
   @doc """
   Builds `EhKsef.Invoices.Query` filters from a JSON body.
 
-  Expects KSeF's own shape:
+  Expects:
 
       {
-        "subjectType": "Subject2",
-        "dateRange": {"dateType": "PermanentStorage", "from": "2026-08-01T00:00:00Z"}
+        "subject_type": "subject2",
+        "date_range": {"date_type": "permanent_storage", "from": "2026-08-01T00:00:00Z"}
       }
 
   ## Examples
 
       iex> body = %{
-      ...>   "subjectType" => "Subject2",
-      ...>   "dateRange" => %{"dateType" => "PermanentStorage", "from" => "2026-08-01T00:00:00Z"}
+      ...>   "subject_type" => "subject2",
+      ...>   "date_range" => %{"date_type" => "permanent_storage", "from" => "2026-08-01T00:00:00Z"}
       ...> }
+      iex> {:ok, filters} = EhKsef.Server.Params.query_filters(body)
+      iex> filters.options[:subject_type]
+      :subject2
+
+      iex> body = %{"subject_type" => "Subject2", "date_range" => %{"from" => "2026-08-01T00:00:00Z"}}
       iex> {:ok, filters} = EhKsef.Server.Params.query_filters(body)
       iex> filters.options[:subject_type]
       :subject2
@@ -74,19 +99,21 @@ defmodule EhKsef.Server.Params do
   """
   @spec query_filters(map()) :: {:ok, EhKsef.Invoices.Query.t()} | {:error, EhKsef.Error.t()}
   def query_filters(%{} = body) do
-    range = Map.get(body, "dateRange") || %{}
+    range = Map.get(body, "date_range") || %{}
 
-    with {:ok, subject_type} <- fetch_enum(body, "subjectType", @subject_types),
+    with {:ok, subject_type} <-
+           fetch_enum(body, "subject_type", @subject_types, @subject_type_names),
          {:ok, from} <- fetch_datetime(range, "from"),
          {:ok, to} <- optional_datetime(range, "to"),
-         {:ok, date_type} <- optional_enum(range, "dateType", @date_types, :permanent_storage) do
+         {:ok, date_type} <-
+           optional_enum(range, "date_type", @date_types, @date_type_names, :permanent_storage) do
       opts =
         [subject_type: subject_type, date_from: from, date_type: date_type]
         |> maybe_put(:date_to, to)
-        |> maybe_put(:seller_nip, Map.get(body, "sellerNip"))
-        |> maybe_put(:invoice_number, Map.get(body, "invoiceNumber"))
-        |> maybe_put(:ksef_number, Map.get(body, "ksefNumber"))
-        |> maybe_put(:currency_codes, Map.get(body, "currencyCodes"))
+        |> maybe_put(:seller_nip, Map.get(body, "seller_nip"))
+        |> maybe_put(:invoice_number, Map.get(body, "invoice_number"))
+        |> maybe_put(:ksef_number, Map.get(body, "ksef_number"))
+        |> maybe_put(:currency_codes, Map.get(body, "currency_codes"))
 
       case EhKsef.Invoices.Query.new_safe(opts) do
         {:ok, filters} -> {:ok, filters}
@@ -98,8 +125,10 @@ defmodule EhKsef.Server.Params do
   def query_filters(_body),
     do: {:error, EhKsef.Error.new(:validation, "expected a JSON object")}
 
-  @spec fetch_enum(map(), String.t(), map()) :: {:ok, atom()} | {:error, EhKsef.Error.t()}
-  defp fetch_enum(body, key, mapping) do
+  # `names` is the canonical spelling to suggest; `mapping` also accepts KSeF's.
+  @spec fetch_enum(map(), String.t(), map(), [String.t()]) ::
+          {:ok, atom()} | {:error, EhKsef.Error.t()}
+  defp fetch_enum(body, key, mapping, names) do
     case Map.get(body, key) do
       nil ->
         {:error, EhKsef.Error.new(:validation, "#{key} is required")}
@@ -113,29 +142,29 @@ defmodule EhKsef.Server.Params do
             {:error,
              EhKsef.Error.new(
                :validation,
-               "#{key} must be one of #{inspect(Map.keys(mapping))}, got #{inspect(value)}"
+               "#{key} must be one of #{inspect(names)}, got #{inspect(value)}"
              )}
         end
     end
   end
 
-  @spec optional_enum(map(), String.t(), map(), atom()) ::
+  @spec optional_enum(map(), String.t(), map(), [String.t()], atom()) ::
           {:ok, atom()} | {:error, EhKsef.Error.t()}
-  defp optional_enum(body, key, mapping, default) do
-    if Map.has_key?(body, key), do: fetch_enum(body, key, mapping), else: {:ok, default}
+  defp optional_enum(body, key, mapping, names, default) do
+    if Map.has_key?(body, key), do: fetch_enum(body, key, mapping, names), else: {:ok, default}
   end
 
   @spec fetch_datetime(map(), String.t()) :: {:ok, DateTime.t()} | {:error, EhKsef.Error.t()}
   defp fetch_datetime(body, key) do
     case Map.get(body, key) do
       nil ->
-        {:error, EhKsef.Error.new(:validation, "dateRange.#{key} is required")}
+        {:error, EhKsef.Error.new(:validation, "date_range.#{key} is required")}
 
       value ->
         case EhKsef.Util.parse_datetime(value) do
           nil ->
             {:error,
-             EhKsef.Error.new(:validation, "dateRange.#{key} is not an ISO 8601 timestamp")}
+             EhKsef.Error.new(:validation, "date_range.#{key} is not an ISO 8601 timestamp")}
 
           datetime ->
             {:ok, datetime}

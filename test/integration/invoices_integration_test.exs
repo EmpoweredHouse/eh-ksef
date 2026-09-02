@@ -25,22 +25,22 @@ defmodule EhKsef.InvoicesIntegrationTest do
     test "sends FA(3), collects the UPO, and finds it again",
          %{config: config, session: session, nip: nip} do
       # --- open an interactive session ------------------------------------
-      assert {:ok, sending} = Sessions.open_online(config, session, form_code: :fa3)
+      assert {:ok, sending} = Sending.open_interactive(config, session, form_code: :fa3)
       assert is_binary(sending.reference_number)
       assert sending.encryption.key
-      on_exit(fn -> Sessions.close(config, session, sending) end)
+      on_exit(fn -> Sending.close(config, session, sending) end)
 
       # --- send one invoice ------------------------------------------------
       number = "E2E/#{System.unique_integer([:positive])}"
       xml = sample_invoice(nip, number: number)
 
-      assert {:ok, submitted} = Sessions.send_invoice(config, session, sending, xml)
+      assert {:ok, submitted} = Sending.send_invoice(config, session, sending, xml)
       assert is_binary(submitted.reference_number)
 
       # --- wait for KSeF to accept it --------------------------------------
       accepted =
         await!(
-          fn -> Sessions.invoice_status(config, session, sending, submitted.reference_number) end,
+          fn -> Sending.invoice_status(config, session, sending, submitted.reference_number) end,
           fn status -> status.status_code >= 200 end,
           timeout: :timer.minutes(5),
           interval: 3_000
@@ -56,12 +56,12 @@ defmodule EhKsef.InvoicesIntegrationTest do
       assert {:ok, _parsed} = EhKsef.Invoice.Number.validate(ksef_number, nip: nip)
 
       # --- the UPO, which is the legal proof of receipt ---------------------
-      assert :ok = Sessions.close(config, session, sending)
+      assert :ok = Sending.close(config, session, sending)
 
       upo_xml =
         await!(
           fn ->
-            case Sessions.invoice_upo(config, session, sending, ksef_number, by: :ksef_number) do
+            case Sending.invoice_upo(config, session, sending, ksef_number, by: :ksef_number) do
               {:ok, xml} -> {:ok, xml}
               {:error, %Error{kind: :not_found}} -> {:ok, nil}
               other -> other
@@ -119,10 +119,10 @@ defmodule EhKsef.InvoicesIntegrationTest do
         date_from: DateTime.add(DateTime.utc_now(), -7, :day)
       ]
 
-      assert {:ok, export, encryption} =
-               Invoices.export_with_encryption(config, session, filters)
+      assert {:ok, export} = Invoices.export(config, session, filters)
 
       assert is_binary(export.reference_number)
+      assert %EhKsef.Crypto.Encryption{} = export.encryption
 
       completed =
         await!(
@@ -142,7 +142,7 @@ defmodule EhKsef.InvoicesIntegrationTest do
       else
         # The real assertion: our AES-256-CBC/RSA-OAEP envelope agrees with the
         # server's. A wrong key, IV or padding fails here and nowhere else.
-        assert {:ok, package} = Invoices.download_export(config, completed, encryption)
+        assert {:ok, package} = Invoices.download_export(config, completed)
 
         assert map_size(package.invoices) > 0
         assert is_list(package.metadata)

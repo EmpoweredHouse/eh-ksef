@@ -6,15 +6,26 @@ defmodule EhKsef.Invoices.Export do
   An export packages many invoices into an encrypted archive, which is far cheaper
   than fetching them one at a time. The package is split into parts of at most 50 MB
   (`EhKsef.Limits.export_part_max_bytes/0`), each separately AES-256-CBC encrypted with
-  the key you supplied when starting the export, and each with a hash for the
-  ciphertext *and* the plaintext.
+  the key the export was started with, and each with a hash for the ciphertext *and*
+  the plaintext.
+
+  ## The key travels with the export
+
+  KSeF encrypts the package with your AES key and **does not store it**. Lose the key
+  and the package is unreadable — there is no recovery, and no error until you try to
+  decrypt. So `:encryption` is part of this struct: `EhKsef.Invoices.export/4` puts the
+  key it used here, whether you supplied it or it was generated for you, and
+  `EhKsef.Invoices.download_export/3` reads it back from the same place.
+
+  Persist it if the download happens in another process or a later run — it is the
+  only copy in existence. Note it is a live secret, redacted from `inspect/2`.
 
   ## Truncation
 
   An export stops at 10 000 invoices or 1 GB compressed, whichever comes first. When
   it does, `truncated?` is `true` and the `last_*` dates say where to resume: start
   another export anchored there and repeat until `truncated?` is `false`.
-  `EhKsef.Invoices.download_export/4` reports this rather than silently returning a
+  `EhKsef.Invoices.download_export/3` reports this rather than silently returning a
   partial result.
 
   See [Eksport paczki faktur](https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Pobieranie-faktur/paths/~1invoices~1exports/post).
@@ -40,9 +51,15 @@ defmodule EhKsef.Invoices.Export do
           expires_at: DateTime.t() | nil
         }
 
-  @typedoc "An export in progress, or finished."
+  @typedoc """
+  An export in progress, or finished.
+
+  `:encryption` is the key the package is encrypted with. It is `nil` only on an
+  export reconstructed by hand; every export this library starts carries its key.
+  """
   @type t :: %__MODULE__{
           reference_number: EhKsef.Types.reference_number(),
+          encryption: EhKsef.Crypto.Encryption.t() | nil,
           status_code: integer() | nil,
           status_description: String.t() | nil,
           completed_at: DateTime.t() | nil,
@@ -60,6 +77,7 @@ defmodule EhKsef.Invoices.Export do
   @enforce_keys [:reference_number]
   defstruct [
     :reference_number,
+    :encryption,
     :status_code,
     :status_description,
     :completed_at,

@@ -1,4 +1,4 @@
-defmodule EhKsef.Sessions.InvoiceStatus do
+defmodule EhKsef.Sending.InvoiceStatus do
   @moduledoc """
   The outcome for one invoice submitted in a sending session, from
   `GET /sessions/{referenceNumber}/invoices` and its siblings.
@@ -52,8 +52,8 @@ defmodule EhKsef.Sessions.InvoiceStatus do
       ...>   "invoiceNumber" => "FV/2026/09/001",
       ...>   "status" => %{"code" => 200, "description" => "Faktura przyjęta"}
       ...> }
-      iex> {:ok, status} = EhKsef.Sessions.InvoiceStatus.from_api(body)
-      iex> {status.ksef_number, EhKsef.Sessions.InvoiceStatus.accepted?(status)}
+      iex> {:ok, status} = EhKsef.Sending.InvoiceStatus.from_api(body)
+      iex> {status.ksef_number, EhKsef.Sending.InvoiceStatus.accepted?(status)}
       {"5265877635-20260901-01ABCDEF1234-7A", true}
   """
   @spec from_api(map()) :: {:ok, t()} | {:error, EhKsef.Error.t()}
@@ -84,8 +84,8 @@ defmodule EhKsef.Sessions.InvoiceStatus do
 
   ## Examples
 
-      iex> EhKsef.Sessions.InvoiceStatus.accepted?(
-      ...>   %EhKsef.Sessions.InvoiceStatus{reference_number: "r", status_code: 200}
+      iex> EhKsef.Sending.InvoiceStatus.accepted?(
+      ...>   %EhKsef.Sending.InvoiceStatus{reference_number: "r", status_code: 200}
       ...> )
       true
   """
@@ -98,8 +98,8 @@ defmodule EhKsef.Sessions.InvoiceStatus do
 
   ## Examples
 
-      iex> EhKsef.Sessions.InvoiceStatus.rejected?(
-      ...>   %EhKsef.Sessions.InvoiceStatus{reference_number: "r", status_code: 440}
+      iex> EhKsef.Sending.InvoiceStatus.rejected?(
+      ...>   %EhKsef.Sending.InvoiceStatus{reference_number: "r", status_code: 440}
       ...> )
       true
   """
@@ -112,8 +112,8 @@ defmodule EhKsef.Sessions.InvoiceStatus do
 
   ## Examples
 
-      iex> EhKsef.Sessions.InvoiceStatus.pending?(
-      ...>   %EhKsef.Sessions.InvoiceStatus{reference_number: "r", status_code: 150}
+      iex> EhKsef.Sending.InvoiceStatus.pending?(
+      ...>   %EhKsef.Sending.InvoiceStatus{reference_number: "r", status_code: 150}
       ...> )
       true
   """

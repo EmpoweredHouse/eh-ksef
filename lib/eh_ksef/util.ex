@@ -1,10 +1,10 @@
 defmodule EhKsef.Util do
-  @moduledoc """
-  Small conversions shared across the API modules.
+  @moduledoc false
 
-  Not part of the public surface in spirit — it is public only because several
-  modules need it — but documented and specced like everything else.
-  """
+  # Small conversions shared across the API modules. Internal: callers have no
+  # reason to reach for these, and nothing here is part of the library's contract.
+  # Kept documented and specced for maintainers, but hidden from the docs so it is
+  # not mistaken for public API.
 
   @doc """
   Parses an ISO 8601 timestamp, returning `nil` rather than raising on anything

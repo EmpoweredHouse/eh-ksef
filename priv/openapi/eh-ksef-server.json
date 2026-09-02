@@ -111,14 +111,14 @@
       "Certificate": {
         "description": "Metadata only. The certificate material itself comes from `EhKsef.Certificates.retrieve/3`, not from this listing.",
         "properties": {
-          "commonName": {
+          "common_name": {
             "description": "The certificate's CN.",
             "type": [
               "string",
               "null"
             ]
           },
-          "lastUseDate": {
+          "last_use_date": {
             "description": "When it was last used.",
             "format": "date-time",
             "type": [
@@ -133,7 +133,7 @@
               "null"
             ]
           },
-          "requestDate": {
+          "request_date": {
             "description": "When it was requested.",
             "format": "date-time",
             "type": [
@@ -141,7 +141,7 @@
               "null"
             ]
           },
-          "serialNumber": {
+          "serial_number": {
             "type": "string"
           },
           "status": {
@@ -157,7 +157,7 @@
               "null"
             ]
           },
-          "subjectIdentifier": {
+          "subject_identifier": {
             "description": "Who the certificate is for.",
             "oneOf": [
               {
@@ -180,7 +180,7 @@
               "null"
             ]
           },
-          "validFrom": {
+          "valid_from": {
             "description": "Start of validity.",
             "format": "date-time",
             "type": [
@@ -188,7 +188,7 @@
               "null"
             ]
           },
-          "validTo": {
+          "valid_to": {
             "description": "End of validity.",
             "format": "date-time",
             "type": [
@@ -198,13 +198,13 @@
           }
         },
         "required": [
-          "serialNumber"
+          "serial_number"
         ],
         "type": "object"
       },
       "CertificateLimits": {
         "properties": {
-          "canRequest": {
+          "can_request": {
             "description": "KSeF's own verdict. Prefer it to comparing the numbers yourself — other conditions feed into it.",
             "type": "boolean"
           },
@@ -216,7 +216,7 @@
           }
         },
         "required": [
-          "canRequest",
+          "can_request",
           "enrollment",
           "certificate"
         ],
@@ -230,13 +230,13 @@
             },
             "type": "array"
           },
-          "hasMore": {
+          "has_more": {
             "type": "boolean"
           }
         },
         "required": [
           "certificates",
-          "hasMore"
+          "has_more"
         ],
         "type": "object"
       },
@@ -267,13 +267,16 @@
       "DateRange": {
         "description": "KSeF rejects a range wider than roughly three months; see `EhKsef.Limits`.",
         "properties": {
-          "dateType": {
+          "date_type": {
             "default": "PermanentStorage",
             "description": "Which date to filter on. `PermanentStorage` is the only one that moves monotonically forward, and the only safe choice for incremental sync.",
             "enum": [
               "Invoicing",
               "Issue",
-              "PermanentStorage"
+              "PermanentStorage",
+              "invoicing",
+              "issue",
+              "permanent_storage"
             ],
             "type": "string"
           },
@@ -315,21 +318,21 @@
       },
       "ExportPart": {
         "properties": {
-          "encryptedHash": {
+          "encrypted_hash": {
             "description": "SHA-256 of the encrypted part.",
             "type": [
               "string",
               "null"
             ]
           },
-          "encryptedSize": {
+          "encrypted_size": {
             "description": "Size as downloaded.",
             "type": [
               "integer",
               "null"
             ]
           },
-          "expiresAt": {
+          "expires_at": {
             "description": "When the URL stops working.",
             "format": "date-time",
             "type": [
@@ -387,7 +390,7 @@
           "encryption": {
             "$ref": "#/components/schemas/Encryption"
           },
-          "referenceNumber": {
+          "reference_number": {
             "examples": [
               "20260901-EX-ABC"
             ],
@@ -395,14 +398,14 @@
           }
         },
         "required": [
-          "referenceNumber",
+          "reference_number",
           "encryption"
         ],
         "type": "object"
       },
       "ExportStatus": {
         "properties": {
-          "completedAt": {
+          "completed_at": {
             "description": "When the package became ready.",
             "format": "date-time",
             "type": [
@@ -410,7 +413,7 @@
               "null"
             ]
           },
-          "expiresAt": {
+          "expires_at": {
             "description": "After this the parts are gone.",
             "format": "date-time",
             "type": [
@@ -418,14 +421,14 @@
               "null"
             ]
           },
-          "invoiceCount": {
+          "invoice_count": {
             "description": "How many invoices the package holds.",
             "type": [
               "integer",
               "null"
             ]
           },
-          "lastInvoicingDate": {
+          "last_invoicing_date": {
             "description": "Latest invoicing date.",
             "format": "date-time",
             "type": [
@@ -433,7 +436,7 @@
               "null"
             ]
           },
-          "lastIssueDate": {
+          "last_issue_date": {
             "description": "Latest issue date included.",
             "format": "date",
             "type": [
@@ -441,7 +444,7 @@
               "null"
             ]
           },
-          "lastPermanentStorageDate": {
+          "last_permanent_storage_date": {
             "description": "Latest permanent-storage date.",
             "format": "date-time",
             "type": [
@@ -456,7 +459,7 @@
             },
             "type": "array"
           },
-          "permanentStorageHwmDate": {
+          "permanent_storage_hwm_date": {
             "description": "Resume an incremental export here.",
             "format": "date-time",
             "type": [
@@ -464,7 +467,7 @@
               "null"
             ]
           },
-          "referenceNumber": {
+          "reference_number": {
             "type": "string"
           },
           "size": {
@@ -474,14 +477,14 @@
               "null"
             ]
           },
-          "statusCode": {
+          "status_code": {
             "description": "KSeF's own progress code.",
             "type": [
               "integer",
               "null"
             ]
           },
-          "statusDescription": {
+          "status_description": {
             "description": "KSeF's description of that code.",
             "type": [
               "string",
@@ -494,7 +497,7 @@
           }
         },
         "required": [
-          "referenceNumber",
+          "reference_number",
           "parts",
           "truncated"
         ],
@@ -502,13 +505,13 @@
       },
       "FormCode": {
         "properties": {
-          "schemaVersion": {
+          "schema_version": {
             "examples": [
               "1-0E"
             ],
             "type": "string"
           },
-          "systemCode": {
+          "system_code": {
             "examples": [
               "FA (3)"
             ],
@@ -547,7 +550,7 @@
       },
       "InvoiceMetadata": {
         "properties": {
-          "acquisitionDate": {
+          "acquisition_date": {
             "description": "When it became visible.",
             "format": "date-time",
             "type": [
@@ -573,7 +576,7 @@
               "null"
             ]
           },
-          "formCode": {
+          "form_code": {
             "description": "The schema the invoice was issued under.",
             "oneOf": [
               {
@@ -584,7 +587,7 @@
               }
             ]
           },
-          "grossAmount": {
+          "gross_amount": {
             "description": "The gross total. A decimal string, never a float, so it cannot round.",
             "examples": [
               "1234.56"
@@ -594,38 +597,38 @@
               "null"
             ]
           },
-          "hasAttachment": {
+          "has_attachment": {
             "type": "boolean"
           },
-          "hashOfCorrectedInvoice": {
+          "hash_of_corrected_invoice": {
             "description": "Set on a correction.",
             "type": [
               "string",
               "null"
             ]
           },
-          "invoiceHash": {
+          "invoice_hash": {
             "description": "SHA-256 of the invoice XML, Base64-encoded.",
             "type": [
               "string",
               "null"
             ]
           },
-          "invoiceNumber": {
+          "invoice_number": {
             "description": "The number printed on the document.",
             "type": [
               "string",
               "null"
             ]
           },
-          "invoiceType": {
+          "invoice_type": {
             "description": "Document type, e.g. `vat`, `correction`, `advance`.",
             "type": [
               "string",
               "null"
             ]
           },
-          "invoicingDate": {
+          "invoicing_date": {
             "description": "When KSeF accepted it.",
             "format": "date-time",
             "type": [
@@ -633,7 +636,7 @@
               "null"
             ]
           },
-          "invoicingMode": {
+          "invoicing_mode": {
             "description": "Whether the invoice was issued online or in offline mode.",
             "enum": [
               "online",
@@ -645,7 +648,7 @@
               "null"
             ]
           },
-          "issueDate": {
+          "issue_date": {
             "description": "The date printed on the invoice.",
             "format": "date",
             "type": [
@@ -653,13 +656,13 @@
               "null"
             ]
           },
-          "ksefNumber": {
+          "ksef_number": {
             "examples": [
               "5265877635-20260901-01ABCDEF1234-7A"
             ],
             "type": "string"
           },
-          "netAmount": {
+          "net_amount": {
             "description": "The net total. A decimal string, never a float, so it cannot round.",
             "examples": [
               "1234.56"
@@ -669,7 +672,7 @@
               "null"
             ]
           },
-          "permanentStorageDate": {
+          "permanent_storage_date": {
             "description": "The incremental-sync cursor.",
             "format": "date-time",
             "type": [
@@ -677,7 +680,7 @@
               "null"
             ]
           },
-          "selfInvoicing": {
+          "self_invoicing": {
             "type": "boolean"
           },
           "seller": {
@@ -691,7 +694,7 @@
               }
             ]
           },
-          "vatAmount": {
+          "vat_amount": {
             "description": "The VAT total. A decimal string, never a float, so it cannot round.",
             "examples": [
               "1234.56"
@@ -703,13 +706,13 @@
           }
         },
         "required": [
-          "ksefNumber"
+          "ksef_number"
         ],
         "type": "object"
       },
       "InvoicePage": {
         "properties": {
-          "hasMore": {
+          "has_more": {
             "description": "Whether a further page exists at the next offset.",
             "type": "boolean"
           },
@@ -719,7 +722,7 @@
             },
             "type": "array"
           },
-          "permanentStorageHwmDate": {
+          "permanent_storage_hwm_date": {
             "description": "The high-water mark to resume an incremental sync from.",
             "format": "date-time",
             "type": [
@@ -734,15 +737,15 @@
         },
         "required": [
           "invoices",
-          "hasMore",
+          "has_more",
           "truncated"
         ],
         "type": "object"
       },
       "InvoiceQueryRequest": {
-        "description": "Invoice search filters, in KSeF's own camelCase spelling, so a client that already speaks to KSeF needs no translation layer of its own.",
+        "description": "Invoice search filters. Field names are this service's own, in snake_case; enum values are accepted in KSeF's spelling too, because a client that copied one out of the Ministry's documentation is not making a mistake.",
         "properties": {
-          "currencyCodes": {
+          "currency_codes": {
             "description": "ISO 4217 codes.",
             "examples": [
               [
@@ -755,18 +758,18 @@
             },
             "type": "array"
           },
-          "dateRange": {
+          "date_range": {
             "$ref": "#/components/schemas/DateRange"
           },
-          "invoiceNumber": {
+          "invoice_number": {
             "description": "Exact invoice number.",
             "type": "string"
           },
-          "ksefNumber": {
+          "ksef_number": {
             "description": "Exact KSeF number.",
             "type": "string"
           },
-          "pageOffset": {
+          "page_offset": {
             "default": 0,
             "description": "Zero-based page offset. A value that is not a number falls back to the default.",
             "type": [
@@ -774,7 +777,7 @@
               "string"
             ]
           },
-          "pageSize": {
+          "page_size": {
             "default": 100,
             "description": "Results per page. A value that is not a number falls back to the default.",
             "type": [
@@ -782,24 +785,28 @@
               "string"
             ]
           },
-          "sellerNip": {
+          "seller_nip": {
             "description": "Filter by the seller's NIP.",
             "type": "string"
           },
-          "subjectType": {
-            "description": "How the authenticated context relates to the invoices. `Subject1` is sales, `Subject2` is purchases.",
+          "subject_type": {
+            "description": "How the authenticated context relates to the invoices. `subject1` is sales, `subject2` is purchases. KSeF's own spelling is accepted too.",
             "enum": [
               "Subject1",
               "Subject2",
               "Subject3",
-              "SubjectAuthorized"
+              "SubjectAuthorized",
+              "subject1",
+              "subject2",
+              "subject3",
+              "subject_authorized"
             ],
             "type": "string"
           }
         },
         "required": [
-          "subjectType",
-          "dateRange"
+          "subject_type",
+          "date_range"
         ],
         "type": "object"
       },
@@ -812,7 +819,7 @@
               "null"
             ]
           },
-          "identifierType": {
+          "identifier_type": {
             "description": "How the party is identified, e.g. `nip`.",
             "type": [
               "string",
@@ -863,7 +870,7 @@
             ],
             "type": "string"
           },
-          "traceId": {
+          "trace_id": {
             "description": "KSeF's trace identifier, for support requests.",
             "type": [
               "string",
@@ -900,7 +907,7 @@
       "SessionStatus": {
         "description": "The KSeF session this instance currently holds.",
         "properties": {
-          "accessTokenValidUntil": {
+          "access_token_valid_until": {
             "description": "When the current access token expires.",
             "format": "date-time",
             "type": [
@@ -919,7 +926,7 @@
               }
             ]
           },
-          "referenceNumber": {
+          "reference_number": {
             "description": "The authentication reference number.",
             "type": [
               "string",
@@ -962,13 +969,13 @@
               "null"
             ]
           },
-          "invoiceReferenceNumber": {
+          "invoice_reference_number": {
             "examples": [
               "20260901-EI-ABC"
             ],
             "type": "string"
           },
-          "ksefNumber": {
+          "ksef_number": {
             "description": "Present once KSeF has accepted the invoice.",
             "examples": [
               "5265877635-20260901-01ABCDEF1234-7A"
@@ -978,7 +985,7 @@
               "null"
             ]
           },
-          "sessionReferenceNumber": {
+          "session_reference_number": {
             "examples": [
               "20260901-SE-ABC"
             ],
@@ -1005,8 +1012,8 @@
           }
         },
         "required": [
-          "sessionReferenceNumber",
-          "invoiceReferenceNumber",
+          "session_reference_number",
+          "invoice_reference_number",
           "status"
         ],
         "type": "object"
@@ -1014,7 +1021,7 @@
       "Upo": {
         "description": "Urzędowe Poświadczenie Odbioru — the official confirmation of receipt.",
         "properties": {
-          "referenceNumber": {
+          "reference_number": {
             "type": "string"
           },
           "xml": {
@@ -1023,7 +1030,7 @@
           }
         },
         "required": [
-          "referenceNumber",
+          "reference_number",
           "xml"
         ],
         "type": "object"
@@ -1238,7 +1245,7 @@
           {
             "description": "The invoice schema to send under.",
             "in": "query",
-            "name": "formCode",
+            "name": "form_code",
             "required": false,
             "schema": {
               "default": "FA(3)",
@@ -1314,11 +1321,11 @@
           "content": {
             "application/json": {
               "example": {
-                "dateRange": {
-                  "dateType": "Issue",
+                "date_range": {
+                  "date_type": "issue",
                   "from": "2026-08-01T00:00:00Z"
                 },
-                "subjectType": "Subject1"
+                "subject_type": "subject1"
               },
               "schema": {
                 "$ref": "#/components/schemas/InvoiceQueryRequest"
@@ -1429,18 +1436,18 @@
     },
     "/v1/invoices/query": {
       "post": {
-        "description": "Filters use KSeF's own camelCase spelling, so a client that already speaks to KSeF needs no translation layer of its own. Paging is read from the same body.\n\nFor incremental sync use `dateType: \"PermanentStorage\"` and resume from `permanentStorageHwmDate`: it is the only date that moves monotonically forward, so a sync keyed on the others silently misses invoices that arrive late.",
+        "description": "Field names are this service's own, in snake_case. Enum values are accepted in KSeF's spelling too. Paging is read from the same body.\n\nFor incremental sync use `dateType: \"PermanentStorage\"` and resume from `permanent_storage_hwm_date`: it is the only date that moves monotonically forward, so a sync keyed on the others silently misses invoices that arrive late.",
         "operationId": "queryInvoices",
         "requestBody": {
           "content": {
             "application/json": {
               "example": {
-                "dateRange": {
-                  "dateType": "PermanentStorage",
+                "date_range": {
+                  "date_type": "permanent_storage",
                   "from": "2026-08-01T00:00:00Z"
                 },
-                "pageSize": 100,
-                "subjectType": "Subject2"
+                "page_size": 100,
+                "subject_type": "subject2"
               },
               "schema": {
                 "$ref": "#/components/schemas/InvoiceQueryRequest"
@@ -1492,7 +1499,7 @@
         "summary": "Search invoice metadata"
       }
     },
-    "/v1/invoices/{ksefNumber}": {
+    "/v1/invoices/{ksef_number}": {
       "get": {
         "description": "Returns the invoice XML exactly as KSeF stores it, unmodified.",
         "operationId": "getInvoice",
@@ -1500,7 +1507,7 @@
           {
             "description": "The invoice's KSeF number.",
             "in": "path",
-            "name": "ksefNumber",
+            "name": "ksef_number",
             "required": true,
             "schema": {
               "examples": [

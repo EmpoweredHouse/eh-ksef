@@ -20,7 +20,7 @@ credential = EhKsef.Credential.KsefToken.new(nip: "5265877635", token: token)
 {:ok, session} = EhKsef.Auth.authenticate(config, credential)
 
 config
-|> EhKsef.Invoices.stream_metadata(session, subject_type: :subject2, date_from: since)
+|> EhKsef.Invoices.stream_metadata(session, subject_type: :buyer, date_from: since)
 |> Stream.each(&store/1)
 |> Stream.run()
 ```
@@ -42,7 +42,7 @@ Requires Elixir 1.15+ and OTP 25+.
 
 - [Getting started](#getting-started) · [Authenticating](#authenticating)
 - [Fetching invoices](#fetching-invoices) · [Sending invoices](#sending-invoices)
-- [KSeF certificates](#ksef-certificates)
+- [Displaying invoices](#displaying-invoices) · [KSeF certificates](#ksef-certificates)
 - [Environments](#environments) · [Configuration](#configuration)
 - [Testing](#testing) · [Observability](#observability)
 - [Swapping implementations](#swapping-implementations)
@@ -63,7 +63,7 @@ config = EhKsef.new(environment: :test)
 | `EhKsef.Auth` | Authentication and session lifecycle |
 | `EhKsef.Certificates` | KSeF certificate enrolment, retrieval and revocation |
 | `EhKsef.Invoices` | Searching, downloading and exporting invoices |
-| `EhKsef.Sessions` | Sending invoices, and retrieving UPO |
+| `EhKsef.Sending` | Sending invoices, and retrieving UPO |
 | `EhKsef.Invoice.Parser` / `EhKsef.Invoice.Builder` | FA(2)/FA(3) XML in and out |
 | `EhKsef.Error` | One normalized error type for every failure |
 
@@ -122,8 +122,13 @@ background:
 {:ok, _pid} =
   EhKsef.Session.Server.ensure_started(key: {:org, 42}, config: config, credential: credential)
 
-{:ok, session} = EhKsef.Session.Server.session({:org, 42})
+{:ok, config, session} = EhKsef.Session.Server.fetch({:org, 42})
 ```
+
+`fetch/2` hands back the config the session was authenticated against, together with
+the session. Every call takes both, and pairing a session with a config from
+elsewhere — a `:prod` config against a `:test` session — is a mistake nothing here
+would catch. Use `session/1` when you already hold the right config.
 
 It refreshes ahead of expiry, re-authenticates when KSeF withdraws a permission, and
 revokes on close — KSeF caps concurrent sessions per taxpayer, so abandoning them
@@ -140,9 +145,9 @@ and `redeem/3`.
 ```elixir
 {:ok, page} =
   EhKsef.Invoices.query_metadata(config, session,
-    subject_type: :subject2,          # invoices where you are the buyer
-    date_from: ~U[2026-08-01 00:00:00Z],
-    date_to: ~U[2026-08-31 23:59:59Z]
+    subject_type: :buyer,   # your purchases; :seller for your sales
+    date_from: ~D[2026-08-01],
+    date_to: ~D[2026-08-31]
   )
 
 page.invoices |> Enum.map(& &1.ksef_number)
@@ -156,7 +161,7 @@ wrong:
 ```elixir
 config
 |> EhKsef.Invoices.stream_metadata(session,
-     subject_type: :subject2,
+     subject_type: :buyer,
      date_from: last_cursor,
      date_type: :permanent_storage
    )
@@ -180,21 +185,24 @@ not have.
 ### Downloading
 
 ```elixir
-{:ok, xml} = EhKsef.Invoices.get(config, session, ksef_number)
-{:ok, invoice} = EhKsef.Invoice.Parser.parse(xml)
+{:ok, xml, invoice} = EhKsef.Invoices.get_and_parse(config, session, ksef_number)
 
 invoice.number        #=> "FV/2026/09/001"
 invoice.gross_amount  #=> #Decimal<1230.00>
 invoice.lines         #=> [%EhKsef.Invoice.Line{...}]
 ```
 
+The XML comes back alongside the struct rather than instead of it: it is the document
+KSeF issued, and the parser covers FA(3)'s common path rather than all of it. Store the
+XML, index the struct. `get/3` returns the XML alone.
+
 For many invoices at once, export them as an encrypted package instead of fetching
 one at a time:
 
 ```elixir
-{:ok, export, encryption} = EhKsef.Invoices.export_with_encryption(config, session, filters)
+{:ok, export} = EhKsef.Invoices.export(config, session, filters)
 {:ok, ready} = EhKsef.Invoices.await_export(config, session, export)
-{:ok, package} = EhKsef.Invoices.download_export(config, ready, encryption)
+{:ok, package} = EhKsef.Invoices.download_export(config, ready)
 
 package.invoices    #=> %{ksef_number => xml}
 package.metadata    #=> [%EhKsef.Invoices.Metadata{}]
@@ -203,36 +211,47 @@ package.truncated?  #=> false
 
 Each part's ciphertext hash is checked **before** decryption and its plaintext hash
 after, so a corrupt download is reported as corruption rather than as a decryption
-failure. Keep the `encryption` — KSeF does not store your key.
+failure.
+
+> **KSeF does not store your AES key.** Without it the package is unreadable, with no
+> recovery. The key rides on the export — `export.encryption` — so it cannot be
+> dropped by accident; persist it if the download happens in another process or a
+> later run.
 
 ## Sending invoices
 
 ```elixir
-{:ok, sending} = EhKsef.Sessions.open_online(config, session)
-{:ok, submitted} = EhKsef.Sessions.send_invoice(config, session, sending, invoice_xml)
-:ok = EhKsef.Sessions.close(config, session, sending)
+{:ok, result} = EhKsef.Sending.send_all(config, session, [invoice_xml])
 
-{:ok, info} = EhKsef.Sessions.await(config, session, sending)
-{:ok, status} = EhKsef.Sessions.invoice_status(config, session, sending, submitted.reference_number)
-
-status.ksef_number  #=> "5265877635-20260901-01ABCDEF1234-7A"
+result.accepted   #=> [%EhKsef.Sending.InvoiceStatus{ksef_number: "5265877635-2026..."}]
+result.rejected   #=> []
+result.upo        #=> the collective UPO XML
 ```
 
-> **Acceptance is not validation.** `send_invoice/5` returning `{:ok, _}` means KSeF
-> took the document for processing. Validation is asynchronous and can reject it
-> minutes later; the KSeF number appears only once it passes. Check
-> `EhKsef.Sessions.InvoiceStatus.accepted?/1` before telling anyone the invoice was
-> issued.
+`send_all/4` opens a session, submits, closes, waits for validation and collects the
+UPO — five steps in an order that matters, since the UPO exists only after the close
+and the KSeF numbers only after validation.
 
-Close the session explicitly: the **UPO** — the legal proof of issue — is only
-generated on close.
+> **Acceptance is not validation.** A session can close successfully with some of its
+> invoices rejected, so check `result.rejected` even on `{:ok, _}`. Validation is
+> asynchronous and can reject an invoice minutes after KSeF took it.
+
+Store the UPO **XML**, not just the parsed struct — the signature is what makes it
+evidence.
 
 ```elixir
-{:ok, xml} = EhKsef.Sessions.session_upo(config, session, sending, hd(info.upo_reference_numbers))
-{:ok, upo} = EhKsef.UPO.parse(xml)
+{:ok, upo} = EhKsef.UPO.parse(result.upo)
 ```
 
-Store the UPO XML, not just the parsed struct. The signature is what makes it evidence.
+Drive the steps yourself when you need to send invoices as they are issued rather
+than in one go:
+
+```elixir
+{:ok, sending} = EhKsef.Sending.open_interactive(config, session)
+{:ok, submitted} = EhKsef.Sending.send_invoice(config, session, sending, invoice_xml)
+:ok = EhKsef.Sending.close(config, session, sending)
+{:ok, info} = EhKsef.Sending.await(config, session, sending)
+```
 
 Bulk sending uses a batch session — see [`guides/sending-invoices.md`](guides/sending-invoices.md).
 
@@ -260,6 +279,56 @@ It derives the VAT summary and gross total from the lines, and **refuses float
 amounts** — rounding an invoice total through a float is how a penny goes missing.
 FA(3) has hundreds of optional elements and this covers the common path; for anything
 else, generate the XML yourself.
+
+Whichever way the XML is produced, check it against the schema before sending. KSeF
+validates *after* accepting the document, so a schema error comes back minutes later
+as a rejected invoice rather than as a failed request:
+
+```elixir
+:ok = EhKsef.Invoice.Builder.validate(xml, schema: "priv/schemas/FA3.xsd")
+```
+
+Errors name the element: `Faktura/Fa/P_2: missing mandatory element`. The XSD is not
+bundled — see [Configuration](#configuration).
+
+## KSeF tokens
+
+A token authenticates without a signature, which suits unattended integrations.
+It carries a fixed set of permissions and is returned **exactly once** — there is
+no endpoint that reads the secret back.
+
+```elixir
+{:ok, generated} =
+  EhKsef.Tokens.generate(config, session,
+    permissions: [:invoice_read, :invoice_write],
+    description: "Nightly invoice sync"
+  )
+
+# Store it now; `list/3` and `status/3` return metadata only.
+MyApp.Vault.put("ksef_token", generated.token)
+
+# A fresh token is :pending and is refused until KSeF activates it.
+{:ok, token} = EhKsef.Tokens.await(config, session, generated)
+true = EhKsef.Tokens.Token.usable?(token)
+
+credential = EhKsef.Tokens.Generated.to_credential(generated, nip: nip)
+{:ok, session} = EhKsef.Auth.authenticate(config, credential)
+```
+
+Listing pages with a continuation token, and revocation is permanent:
+
+```elixir
+{:ok, page} = EhKsef.Tokens.list(config, session, status: :active)
+:ok = EhKsef.Tokens.revoke(config, session, generated.reference_number)
+```
+
+The secret is redacted from `inspect/2`, so it will not surface in a log line or
+crash dump by accident.
+
+> The Ministry's guide states that generating a token requires signature
+> authentication. Measured against TEST, that is **not** enforced: a token
+> carrying `:credentials_manage` can create another. Treat it as intended policy,
+> not a security boundary.
 
 ## QR codes and offline invoicing
 
@@ -294,11 +363,45 @@ when the issue date precedes acceptance.
 
 ```elixir
 {:ok, submitted} =
-  EhKsef.Sessions.send_invoice(config, session, sending, xml, offline_mode: true)
+  EhKsef.Sending.send_invoice(config, session, sending, xml, offline_mode: true)
 ```
 
 The QR host differs per environment (`qr-test`, `qr-demo`, `qr`) and is separate from
 the API host. See [Kody QR](https://github.com/CIRFMF/ksef-api/blob/main/kody-qr.md).
+
+## Displaying invoices
+
+This library reads and writes invoice XML; it does not render it for people to look
+at, and that is a deliberate boundary rather than a gap.
+
+The Ministry of Finance never mandated a visual standard for e-invoices — what an
+invoice looks like is up to the software. The closest thing to a reference is the
+ministry's own renderer, [CIRFMF/ksef-pdf-generator](https://github.com/CIRFMF/ksef-pdf-generator)
+(MIT, TypeScript, `pdfmake`): it produces the layout the government portal shows, for
+FA(1), FA(2), FA(3) and UPO. There is no stylesheet or template to lift out of it —
+the layout is written in its TypeScript — so matching the official look means running
+its code.
+
+The practical arrangement is to run it as a sidecar and hand it the XML this library
+fetched. [appunite/ksef-pdf-generator](https://github.com/appunite/ksef-pdf-generator)
+is a fork that wraps it in an HTTP server for exactly that, with `POST /generate/pdf`,
+`POST /generate/html` and `GET /health`, published as a container image. The KSeF
+number and the QR code go in as `X-KSeF-Number` and `X-KSeF-QRCode` headers — and
+`EhKsef.QR` produces that second one:
+
+```elixir
+url = EhKsef.QR.invoice_url(config, seller_nip, issue_date, xml)
+
+Req.post!("http://ksef-pdf:3001/generate/html",
+  body: xml,
+  headers: [{"content-type", "application/xml"}, {"x-ksef-number", ksef_number}, {"x-ksef-qrcode", url}]
+)
+```
+
+Rendering locally instead — XSLT, or hand-written templates — is a road worth knowing
+is already mapped: it was tried, and abandoned, because the output did not match the
+government portal and because tracking the ministry's stylesheets became its own
+maintenance job.
 
 ## KSeF certificates
 
@@ -353,6 +456,19 @@ EhKsef.Config.new(
 Retries only ever apply to idempotent requests. Authentication, token redemption and
 token refresh are never retried, because each consumes single-use state and a retry
 can destroy a session you already hold.
+
+One setting lives outside `EhKsef.Config`, because the function that uses it —
+`EhKsef.Invoice.Builder.validate/2` — talks to no server and takes no config:
+
+```elixir
+config :eh_ksef, fa_schema: "priv/schemas/schemat_FA(3)_v1-0E.xsd"
+```
+
+The FA XSD is deliberately **not** bundled. It is a ~450 KB government file on its own
+release cycle, and shipping a copy would hand a stale schema to anyone who upgrades
+this package without changing their invoices. Take it from the
+[Ministry of Finance repository](https://github.com/CIRFMF/ksef-docs/tree/main/faktury/schemy/FA)
+and either set it here or pass `schema:` per call.
 
 ## Testing
 
@@ -471,7 +587,6 @@ Of the 59 endpoints in KSeF API v2, **34** are implemented:
 | Sending invoices, UPO | ✅ complete |
 | Public keys | ✅ complete |
 | Permissions (`/permissions/*`) | ⏳ planned |
-| KSeF token management (`/tokens`) | ⏳ planned |
 | Peppol, rate limits, offline QR codes | ⏳ planned |
 
 `mix eh_ksef.check_endpoints` diffs what is implemented against `EhKsef.OpenAPI`, the

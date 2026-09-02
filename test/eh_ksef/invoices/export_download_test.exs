@@ -81,6 +81,7 @@ defmodule EhKsef.Invoices.ExportDownloadTest do
     %Export{
       reference_number: "20260901-EX-ABC",
       status_code: 200,
+      encryption: Keyword.get(opts, :encryption),
       truncated?: Keyword.get(opts, :truncated?, false),
       last_permanent_storage_date: Keyword.get(opts, :last_permanent_storage_date),
       parts:
@@ -111,7 +112,7 @@ defmodule EhKsef.Invoices.ExportDownloadTest do
     end)
   end
 
-  describe "download_export/4" do
+  describe "download_export/3" do
     test "reassembles, decrypts and unpacks the package", ctx do
       archive =
         build_archive([
@@ -123,7 +124,10 @@ defmodule EhKsef.Invoices.ExportDownloadTest do
       stub_parts(parts)
 
       assert {:ok, downloaded} =
-               Invoices.download_export(ctx.config, export_struct(parts), ctx.encryption)
+               Invoices.download_export(
+                 ctx.config,
+                 export_struct(parts, encryption: ctx.encryption)
+               )
 
       assert map_size(downloaded.invoices) == 2
       assert downloaded.invoices["5265877635-20260901-01ABCDEF1234-7A"] == @invoice_a
@@ -142,7 +146,10 @@ defmodule EhKsef.Invoices.ExportDownloadTest do
       stub_parts(parts)
 
       assert {:ok, downloaded} =
-               Invoices.download_export(ctx.config, export_struct(parts), ctx.encryption)
+               Invoices.download_export(
+                 ctx.config,
+                 export_struct(parts, encryption: ctx.encryption)
+               )
 
       assert downloaded.invoices["5265877635-20260901-01ABCDEF1234-7A"] == @invoice_a
       assert downloaded.invoices["5265877635-20260901-01ABCDEF5678-9B"] == @invoice_b
@@ -170,7 +177,10 @@ defmodule EhKsef.Invoices.ExportDownloadTest do
       stub_parts(parts)
 
       assert {:ok, downloaded} =
-               Invoices.download_export(ctx.config, export_struct(parts), ctx.encryption)
+               Invoices.download_export(
+                 ctx.config,
+                 export_struct(parts, encryption: ctx.encryption)
+               )
 
       # The metadata file must not be mistaken for an invoice.
       assert map_size(downloaded.invoices) == 1
@@ -183,10 +193,10 @@ defmodule EhKsef.Invoices.ExportDownloadTest do
       parts = package(ctx.config, ctx.encryption, archive, 4)
       stub_parts(parts)
 
-      shuffled = export_struct(Enum.reverse(parts))
+      shuffled = export_struct(Enum.reverse(parts), encryption: ctx.encryption)
 
       assert {:ok, downloaded} =
-               Invoices.download_export(ctx.config, shuffled, ctx.encryption)
+               Invoices.download_export(ctx.config, shuffled)
 
       assert map_size(downloaded.invoices) == 1
     end
@@ -199,7 +209,10 @@ defmodule EhKsef.Invoices.ExportDownloadTest do
       stub_parts(corrupted)
 
       assert {:error, %EhKsef.Error{kind: :crypto, message: message}} =
-               Invoices.download_export(ctx.config, export_struct(parts), ctx.encryption)
+               Invoices.download_export(
+                 ctx.config,
+                 export_struct(parts, encryption: ctx.encryption)
+               )
 
       # Reported as corruption, not as a decryption failure.
       assert message =~ "encrypted content"
@@ -211,10 +224,14 @@ defmodule EhKsef.Invoices.ExportDownloadTest do
       parts = package(ctx.config, ctx.encryption, archive, 1)
       stub_parts(parts)
 
-      export = export_struct(parts, plaintext_hash: sha256("something else entirely"))
+      export =
+        export_struct(parts,
+          plaintext_hash: sha256("something else entirely"),
+          encryption: ctx.encryption
+        )
 
       assert {:error, %EhKsef.Error{kind: :crypto, message: message}} =
-               Invoices.download_export(ctx.config, export, ctx.encryption)
+               Invoices.download_export(ctx.config, export)
 
       assert message =~ "decrypted content"
     end
@@ -227,7 +244,7 @@ defmodule EhKsef.Invoices.ExportDownloadTest do
       other = %{ctx.encryption | key: :crypto.strong_rand_bytes(32)}
 
       assert {:error, %EhKsef.Error{kind: :crypto}} =
-               Invoices.download_export(ctx.config, export_struct(parts), other)
+               Invoices.download_export(ctx.config, export_struct(parts, encryption: other))
     end
 
     test "reports truncation rather than returning a partial result silently", ctx do
@@ -238,10 +255,11 @@ defmodule EhKsef.Invoices.ExportDownloadTest do
       export =
         export_struct(parts,
           truncated?: true,
-          last_permanent_storage_date: ~U[2026-09-15 12:00:00Z]
+          last_permanent_storage_date: ~U[2026-09-15 12:00:00Z],
+          encryption: ctx.encryption
         )
 
-      assert {:ok, downloaded} = Invoices.download_export(ctx.config, export, ctx.encryption)
+      assert {:ok, downloaded} = Invoices.download_export(ctx.config, export)
       assert downloaded.truncated?
 
       assert Export.resume_from(export, :permanent_storage) == ~U[2026-09-15 12:00:00Z]
@@ -253,6 +271,7 @@ defmodule EhKsef.Invoices.ExportDownloadTest do
       export = %Export{
         reference_number: "r",
         status_code: 200,
+        encryption: ctx.encryption,
         parts: [
           %{
             ordinal: 1,
@@ -269,7 +288,22 @@ defmodule EhKsef.Invoices.ExportDownloadTest do
       }
 
       assert {:error, %EhKsef.Error{kind: :forbidden}} =
-               Invoices.download_export(ctx.config, export, ctx.encryption)
+               Invoices.download_export(ctx.config, export)
+    end
+
+    test "refuses an export that carries no key rather than attempting the download", ctx do
+      # KSeF does not store the key, so an export without one can never be
+      # decrypted. Saying so beats downloading a gigabyte first and failing in
+      # :crypto, which reads like corruption rather than a missing key.
+      archive = build_archive([{"a.xml", @invoice_a}])
+      parts = package(ctx.config, ctx.encryption, archive, 1)
+
+      stub_with(fn _conn -> flunk("nothing should be downloaded without a key") end)
+
+      assert {:error, %EhKsef.Error{kind: :validation, message: message}} =
+               Invoices.download_export(ctx.config, export_struct(parts))
+
+      assert message =~ "carries no encryption key"
     end
   end
 end

@@ -35,7 +35,7 @@ defmodule EhKsef.IntegrationCase do
     quote do
       import EhKsef.IntegrationCase
 
-      alias EhKsef.{Auth, Certificates, Config, Credential, Error, Invoices, Session, Sessions}
+      alias EhKsef.{Auth, Certificates, Config, Credential, Error, Invoices, Sending, Session}
 
       @moduletag :integration
       @moduletag timeout: :timer.minutes(5)

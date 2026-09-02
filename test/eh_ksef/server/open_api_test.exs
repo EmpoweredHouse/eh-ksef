@@ -40,13 +40,29 @@ defmodule EhKsef.Server.OpenAPITest do
       """
     end
 
-    test "every declared path template matches its route's shape" do
+    test "every path template names its parameters exactly as the route does" do
+      # `EhKsef.Server.Validate` looks a path parameter up in `conn.path_params` by the
+      # name the document gives it. That only works while the two agree; if they ever
+      # diverge the lookup finds nothing and silently skips validation, so this is the
+      # check that keeps it honest rather than a cosmetic one.
       for operation <- Registry.operations() do
-        route_segments = operation.route |> String.split("/") |> length()
-        path_segments = operation.path |> String.split("/") |> length()
+        route = String.split(operation.route, "/")
+        path = String.split(operation.path, "/")
 
-        assert route_segments == path_segments,
+        assert length(route) == length(path),
                "#{operation.id}: #{operation.route} and #{operation.path} differ in shape"
+
+        for {route_segment, path_segment} <- Enum.zip(route, path) do
+          case route_segment do
+            ":" <> name ->
+              assert path_segment == "{#{name}}",
+                     "#{operation.id}: route says #{route_segment}, document says #{path_segment}"
+
+            static ->
+              assert path_segment == static,
+                     "#{operation.id}: route says #{static}, document says #{path_segment}"
+          end
+        end
       end
     end
   end

@@ -41,7 +41,9 @@ defmodule EhKsef.MixProject do
   end
 
   def cli do
-    [preferred_envs: ["test.integration": :test, coveralls: :test]]
+    # `precommit` ends in `mix test`, which refuses to run outside MIX_ENV=test.
+    # Without it here the documented pre-push gate fails on its last step.
+    [preferred_envs: ["test.integration": :test, coveralls: :test, precommit: :test]]
   end
 
   defp elixirc_paths(:test), do: ["lib", "test/support"]
@@ -134,6 +136,8 @@ defmodule EhKsef.MixProject do
         "guides/server.md"
       ],
       groups_for_extras: [Guides: ~r"guides/"],
+      # Every public module must match a group, or it lands unsorted at the bottom
+      # of the sidebar. `mix eh_ksef.check_endpoints` does not catch that; review does.
       groups_for_modules: [
         Core: [
           EhKsef,
@@ -142,13 +146,15 @@ defmodule EhKsef.MixProject do
           EhKsef.Limits,
           EhKsef.OpenAPI,
           EhKsef.Types,
-          EhKsef.Telemetry
+          EhKsef.Telemetry,
+          EhKsef.Nip
         ],
-        Authentication: ~r"^EhKsef\.(Auth|Session|Credential|TokenStore)",
+        Authentication: ~r"^EhKsef\.(Auth|Session|Credential|Context|TokenStore)",
         Certificates: ~r"^EhKsef\.Certificates",
-        Invoices: ~r"^EhKsef\.(Invoice|Invoices)",
-        "Sending sessions": ~r"^EhKsef\.(Sessions|UPO)",
-        "Crypto & signing": ~r"^EhKsef\.(Crypto|Signer|KeyStore|PKCS12)",
+        Invoices: ~r"^EhKsef\.(Invoice|Invoices|FormCode|QR)",
+        Sending: ~r"^EhKsef\.(Sending|UPO)",
+        Tokens: ~r"^EhKsef\.Tokens",
+        "Crypto & signing": ~r"^EhKsef\.(Crypto|Signer|KeyStore|X509)",
         Transport: ~r"^EhKsef\.(HTTP|RateLimiter)",
         "Headless server": ~r"^EhKsef\.Server"
       ]

@@ -7,7 +7,7 @@ defmodule EhKsef.Server.OpenAPI.Registry do
   `EhKsef.Server.Router`'s source in both directions.
 
   `:route` is the `Plug.Router` pattern (`/v1/invoices/:ksef_number`) and `:path` the
-  OpenAPI template (`/v1/invoices/{ksefNumber}`). Both are written out rather than one
+  OpenAPI template (`/v1/invoices/{ksef_number}`). Both are written out rather than one
   derived from the other: the drift test compares `:route` against the router, and a
   derived value would make that test check itself.
   """
@@ -116,31 +116,6 @@ defmodule EhKsef.Server.OpenAPI.Registry do
       nil -> :error
       operation -> {:ok, operation}
     end
-  end
-
-  @doc """
-  Maps each path parameter's documented name to the key `Plug.Router` puts it under.
-
-  The document calls it `ksefNumber`; `conn.path_params` calls it `ksef_number`. Rather
-  than declaring the pairing a third time, it is read off `:route` and `:path`
-  positionally — a test already asserts the two have the same shape.
-
-  ## Examples
-
-      iex> {:ok, operation} = EhKsef.Server.OpenAPI.Registry.fetch(:get, "/v1/invoices/:ksef_number")
-      iex> EhKsef.Server.OpenAPI.Registry.path_param_keys(operation)
-      %{"ksefNumber" => "ksef_number"}
-  """
-  @spec path_param_keys(operation()) :: %{String.t() => String.t()}
-  def path_param_keys(operation) do
-    operation.route
-    |> String.split("/")
-    |> Enum.zip(String.split(operation.path, "/"))
-    |> Enum.flat_map(fn
-      {":" <> plug_key, "{" <> templated} -> [{String.trim_trailing(templated, "}"), plug_key}]
-      {_static, _same} -> []
-    end)
-    |> Map.new()
   end
 
   # --- Public routes ---------------------------------------------------------
@@ -267,10 +242,9 @@ defmodule EhKsef.Server.OpenAPI.Registry do
       path: "/v1/invoices/query",
       summary: "Search invoice metadata",
       description:
-        "Filters use KSeF's own camelCase spelling, so a client that already speaks " <>
-          "to KSeF needs no translation layer of its own. Paging is read from the " <>
-          "same body.\n\nFor incremental sync use `dateType: \"PermanentStorage\"` " <>
-          "and resume from `permanentStorageHwmDate`: it is the only date that moves " <>
+        "Field names are this service's own, in snake_case. Enum values are accepted " <>
+          "in KSeF's spelling too. Paging is read from the same body.\n\nFor incremental sync use `dateType: \"PermanentStorage\"` " <>
+          "and resume from `permanent_storage_hwm_date`: it is the only date that moves " <>
           "monotonically forward, so a sync keyed on the others silently misses " <>
           "invoices that arrive late.",
       public?: false,
@@ -281,12 +255,12 @@ defmodule EhKsef.Server.OpenAPI.Registry do
         schema: {:ref, "InvoiceQueryRequest"},
         description: "The search filters and paging.",
         example: %{
-          "subjectType" => "Subject2",
-          "dateRange" => %{
-            "dateType" => "PermanentStorage",
+          "subject_type" => "subject2",
+          "date_range" => %{
+            "date_type" => "permanent_storage",
             "from" => "2026-08-01T00:00:00Z"
           },
-          "pageSize" => 100
+          "page_size" => 100
         }
       },
       responses: %{200 => json("A page of invoice metadata", "InvoicePage")},
@@ -299,13 +273,13 @@ defmodule EhKsef.Server.OpenAPI.Registry do
       id: "getInvoice",
       method: :get,
       route: "/v1/invoices/:ksef_number",
-      path: "/v1/invoices/{ksefNumber}",
+      path: "/v1/invoices/{ksef_number}",
       summary: "Download one invoice",
       description: "Returns the invoice XML exactly as KSeF stores it, unmodified.",
       public?: false,
       parameters: [
         %{
-          name: "ksefNumber",
+          name: "ksef_number",
           in: :path,
           required?: true,
           description: "The invoice's KSeF number.",
@@ -353,7 +327,7 @@ defmodule EhKsef.Server.OpenAPI.Registry do
           schema: %{"type" => "string", "enum" => ["true", "false", "1", "0"]}
         },
         %{
-          name: "formCode",
+          name: "form_code",
           in: :query,
           required?: false,
           description: "The invoice schema to send under.",
@@ -395,8 +369,8 @@ defmodule EhKsef.Server.OpenAPI.Registry do
         schema: {:ref, "InvoiceQueryRequest"},
         description: "The same filters `/v1/invoices/query` takes.",
         example: %{
-          "subjectType" => "Subject1",
-          "dateRange" => %{"dateType" => "Issue", "from" => "2026-08-01T00:00:00Z"}
+          "subject_type" => "subject1",
+          "date_range" => %{"date_type" => "issue", "from" => "2026-08-01T00:00:00Z"}
         }
       },
       responses: %{200 => json("The export reference and its encryption key", "ExportStarted")},

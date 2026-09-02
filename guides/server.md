@@ -104,7 +104,7 @@ serving the taxpayer's session to anyone who can reach the port.
 | `GET` | `/docs` | A browsable reference, when enabled |
 | `GET` | `/v1/status` | Current session context and expiry |
 | `POST` | `/v1/invoices/query` | Search metadata |
-| `GET` | `/v1/invoices/{ksefNumber}` | Download one invoice as XML |
+| `GET` | `/v1/invoices/{ksef_number}` | Download one invoice as XML |
 | `POST` | `/v1/invoices` | Issue one invoice |
 | `POST` | `/v1/invoices/exports` | Start an export |
 | `GET` | `/v1/invoices/exports/{reference}` | Export status |
@@ -125,12 +125,12 @@ curl -H "Authorization: Bearer $KSEF_SERVER_API_KEY" \
 
 ```json
 {
-  "sessionReferenceNumber": "20260901-SE-ABC",
-  "invoiceReferenceNumber": "20260901-EI-ABC",
-  "ksefNumber": "5265877635-20260901-01ABCDEF1234-7A",
+  "session_reference_number": "20260901-SE-ABC",
+  "invoice_reference_number": "20260901-EI-ABC",
+  "ksef_number": "5265877635-20260901-01ABCDEF1234-7A",
   "status": "accepted",
   "errors": [],
-  "upo": { "referenceNumber": "20260901-UP-ABC", "xml": "<Potwierdzenie>…</Potwierdzenie>" }
+  "upo": { "reference_number": "20260901-UP-ABC", "xml": "<Potwierdzenie>…</Potwierdzenie>" }
 }
 ```
 
@@ -141,15 +141,19 @@ reference numbers to poll. Waiting can take minutes, so it is opt-in.
 
 ## Searching
 
-Filters use KSeF's own camelCase spelling, so a client already speaking to KSeF needs
-no translation layer:
+Field names are snake_case throughout — request and response alike — matching the
+Elixir API rather than KSeF's camelCase. Enum *values* are taken in either spelling,
+so `"permanent_storage"` and KSeF's `"PermanentStorage"` both work:
 
 ```bash
 curl -H "Authorization: Bearer $KSEF_SERVER_API_KEY" \
      -H "Content-Type: application/json" \
-     -d '{"subjectType":"Subject2","dateRange":{"dateType":"PermanentStorage","from":"2026-08-01T00:00:00Z"}}' \
+     -d '{"subject_type":"subject2","date_range":{"date_type":"permanent_storage","from":"2026-08-01T00:00:00Z"}}' \
      http://localhost:4000/v1/invoices/query
 ```
+
+Paging is `page_offset` and `page_size` in the same body; the response carries
+`has_more`, `truncated` and `permanent_storage_hwm_date` alongside `invoices`.
 
 Invalid filters are caught locally and returned as `400`, so a typo never costs a
 request against KSeF.
@@ -215,7 +219,7 @@ RFC 7807 Problem Details, the same format KSeF uses:
   "status": 403,
   "detail": "Brak uprawnień do kontekstu",
   "code": 21177,
-  "traceId": "0HN7A"
+  "trace_id": "0HN7A"
 }
 ```
 
@@ -225,8 +229,8 @@ RFC 7807 Problem Details, the same format KSeF uses:
 
 ```json
 {
-  "referenceNumber": "20260901-EX-ABC",
-  "encryption": { "key": "…base64…", "iv": "…base64…" }
+  "reference_number": "20260901-EX-ABC",
+  "encryption": { "key": "…base64…", "iv": "…base64…", "public_key_id": "…" }
 }
 ```
 

@@ -62,8 +62,8 @@ defmodule EhKsef.Server.SendTest do
 
     assert {:ok, result} = Send.run(ctx.config, ctx.session, @invoice, %{})
 
-    assert result.sessionReferenceNumber == "20260901-SE-ABC"
-    assert result.invoiceReferenceNumber == "20260901-EI-ABC"
+    assert result.session_reference_number == "20260901-SE-ABC"
+    assert result.invoice_reference_number == "20260901-EI-ABC"
     assert result.status == "pending"
     refute Map.has_key?(result, :ksefNumber)
   end
@@ -74,9 +74,9 @@ defmodule EhKsef.Server.SendTest do
     assert {:ok, result} = Send.run(ctx.config, ctx.session, @invoice, %{"wait" => "true"})
 
     assert result.status == "accepted"
-    assert result.ksefNumber == "5265877635-20260901-01ABCDEF1234-7A"
+    assert result.ksef_number == "5265877635-20260901-01ABCDEF1234-7A"
     # The signed XML is the evidence, so it comes back alongside the summary.
-    assert result.upo.referenceNumber == "20260901-SO-ABC"
+    assert result.upo.reference_number == "20260901-SO-ABC"
     assert result.upo.xml =~ "<Potwierdzenie>"
   end
 
@@ -93,7 +93,7 @@ defmodule EhKsef.Server.SendTest do
     assert {:ok, result} = Send.run(ctx.config, ctx.session, @invoice, %{"wait" => "1"})
 
     assert result.status == "rejected"
-    assert result.ksefNumber == nil
+    assert result.ksef_number == nil
     assert result.errors == ["P_1 jest wymagane"]
     # There is no UPO for an invoice that was not accepted.
     assert result.upo == nil
@@ -133,7 +133,8 @@ defmodule EhKsef.Server.SendTest do
       end
     end)
 
-    assert {:ok, _result} = Send.run(ctx.config, ctx.session, @invoice, %{"formCode" => "FA(2)"})
+    assert {:ok, _result} =
+             Send.run(ctx.config, ctx.session, @invoice, %{"form_code" => "FA(2)"})
 
     assert_received {:form_code, %{"systemCode" => "FA (2)"}}
   end

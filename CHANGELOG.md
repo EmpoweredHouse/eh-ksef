@@ -31,6 +31,11 @@ All notable changes to this project are documented here. The format follows
   asserts every documentation link written by hand in `lib/` is one the table also
   derives, so a KSeF revision that moves an operation cannot leave a stale link behind.
   The generator lives in `gen/`, is compiled only in `:dev`, and is not shipped.
+- `EhKsef.Limits.check_date_range/2`, called by `EhKsef.Invoices.query_metadata/4`
+  and `EhKsef.Invoices.export/4`: a `dateRange` wider than
+  `EhKsef.Limits.max_date_range_days/0` now fails locally with a `:validation` error
+  naming `date_from` and `date_to`, instead of an HTTP 400 code 21405 that names no
+  field.
 - `EhKsef.Types`, `EhKsef.Limits` and `EhKsef.Error` — shared types, documented protocol
   limits, and a single normalized error type covering RFC 7807 Problem Details,
   the legacy `exception` envelope, in-body `status.code` failures, HTML
@@ -57,29 +62,41 @@ All notable changes to this project are documented here. The format follows
 - `EhKsef.Credential` protocol with `EhKsef.Credential.Certificate` (XAdES) and
   `EhKsef.Credential.KsefToken` implementations, `EhKsef.Context`, `EhKsef.Session`.
 - `EhKsef.TokenStore` behaviour with an in-memory ETS default, and the optional
-  `EhKsef.Session.Server` for background token refresh.
+  `EhKsef.Session.Server` for background token refresh, whose `fetch/2` returns the
+  config alongside the session so the two cannot be mismatched.
 - `EhKsef.Certificates` — the full KSeF certificate lifecycle: limits, enrolment
   data, CSR generation, enrolment, status polling, retrieval and revocation.
-- `EhKsef.Certificates.CSR` and `EhKsef.X509.DER` — PKCS#10 requests carrying
-  attribute OIDs OTP's ASN.1 module cannot encode, verified against OpenSSL.
+- `EhKsef.Certificates.CSR` — PKCS#10 requests carrying attribute OIDs OTP's ASN.1
+  module cannot encode, built on an internal DER encoder and verified against OpenSSL.
 - `EhKsef.Invoices` — metadata search, a lazy `stream_metadata/4` that handles
-  paging, truncation and range chunking, single-invoice download, and encrypted
-  asynchronous exports with hash verification and decryption.
-- `EhKsef.Invoices.Query` — validated search filters.
-- `EhKsef.Sessions` — interactive and batch sending sessions, invoice submission
+  paging, truncation and range chunking, single-invoice download with
+  `get_and_parse/4`, and encrypted asynchronous exports with hash verification and
+  decryption. An export carries the AES key it was created with, since KSeF does not
+  store it and the package is unreadable without it.
+- `EhKsef.Invoices.Query` — validated search filters, accepting `:seller`/`:buyer`
+  for KSeF's `:subject1`/`:subject2` and a plain `Date` for either end of a range.
+- `EhKsef.Sending` — interactive and batch sending sessions, invoice submission
   with client-side encryption, per-invoice and per-session status, and UPO
-  retrieval.
+  retrieval. `send_all/4` runs the whole interactive flow in one call.
+  `EhKsef.Sending.Session`, `Package`, `Part` and `UploadRequest` type the flow, and
+  the batch encryption key travels on the package so it cannot be mismatched with the
+  one the session declares.
 - `EhKsef.FormCode` — invoice schema codes, with an environment check that catches
   FA(2) outside TEST before a request is made.
 - `EhKsef.Invoice` and `EhKsef.Invoice.Parser` — FA(2) and FA(3) XML parsed into typed
   structs, with `Decimal` amounts.
-- `EhKsef.Invoice.Builder` — FA(3) generation for the common VAT invoice.
+- `EhKsef.Invoice.Builder` — FA(3) generation for the common VAT invoice, and
+  `validate/2`, which checks any document against an FA XSD locally and reports
+  every complaint as `"<path>: <problem>"` in the same `:details` shape KSeF's own
+  multi-error responses use. The schema is supplied by the caller, not bundled.
 - `EhKsef.Invoice.Number` — KSeF number validation, including real-date and
   NIP-prefix checks.
 - `EhKsef.UPO` — parsing the official confirmation of receipt.
 - `EhKsef.Server` — an optional headless HTTP service exposing the library over
   JSON, with RFC 7807 errors, a self-served OpenAPI description, and a one-shot
   invoice submission endpoint. Behind optional `:plug` and `:bandit` dependencies.
+  Its own field names are snake_case in both directions, matching the Elixir API
+  rather than KSeF's camelCase; enum *values* are accepted in either spelling.
 - `mix eh_ksef.server` for running the headless service in development, and
   `mix eh_ksef.check_endpoints` for diffing implemented endpoints against the
   bundled OpenAPI description.
@@ -91,8 +108,12 @@ All notable changes to this project are documented here. The format follows
 - `EhKsef.Invoices.stream_metadata/4` no longer repeats the same request when KSeF
   returns an empty page with `hasMore: true`; the offset never advanced, so the
   identical query ran until the internal 10 000-page guard.
-- `EhKsef.Invoices.query_metadata/4` validates `page_size` against KSeF's cap of
-  100 instead of sending an over-large value to be rejected remotely.
+- `EhKsef.Invoices.query_metadata/4` validates `page_size` against KSeF's documented
+  range instead of sending an out-of-range value to be rejected remotely.
+- `mix precommit` reaches its last step. The alias ends in `mix test`, which refuses
+  to run outside `MIX_ENV=test`, and `precommit` was missing from `preferred_envs` —
+  so the documented pre-push gate always failed on the test run. CI never caught it
+  because it sets `MIX_ENV=test` globally and runs the steps separately.
 - `EhKsef.Invoice.Builder` merges VAT summary entries that share an FA field. 22%
   and 23% both report through `P_13_1`/`P_14_1`, and emitting one element per
   rate produced two `<P_13_1>` elements — not valid FA(3).
@@ -108,7 +129,7 @@ All notable changes to this project are documented here. The format follows
   scanning for the first tag-like string, which a comment such as
   `<!-- <Fake> -->` could satisfy.
 - `EhKsef.Invoices.Query` rejects a date range that runs backwards.
-- `EhKsef.Sessions.split_package/3` returns no parts for an empty archive instead
+- `EhKsef.Sending.split_package/3` returns no parts for an empty archive instead
   of one zero-byte part.
 - `EhKsef.Auth.status/3` returns a validation error when the operation token is
   missing, rather than raising `KeyError`.
@@ -121,14 +142,9 @@ are not yet wrapped.
 
 ### Changed
 
-- The headless service now renders every response in camelCase. `Map.from_struct/1`
-  previously leaked Elixir's spelling, so one API served both `hasMore` and
-  `can_request?`, and a generated client carried a `self_invoicing?` property. Requests
-  were already camelCase, so both directions now match. Amounts are decimal strings
-  rather than JSON numbers, so money is never rounded by a float.
-- `POST /v1/invoices` rejects a `formCode` or `wait` value outside the documented set.
-  An unrecognised `formCode` previously fell back to `FA(3)` in silence — issuing a legal
-  document under a schema the caller had not asked for. `pageSize` and `pageOffset` keep
+- `POST /v1/invoices` rejects a `form_code` or `wait` value outside the documented set.
+  An unrecognised `form_code` previously fell back to `FA(3)` in silence — issuing a legal
+  document under a schema the caller had not asked for. `page_size` and `page_offset` keep
   their existing leniency and still fall back to the default.
 - Malformed JSON is answered with an RFC 7807 document rather than `Plug.Parsers`' own
   error body, so every 4xx matches what the description promises.

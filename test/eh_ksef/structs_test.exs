@@ -13,7 +13,7 @@ defmodule EhKsef.StructsTest do
   alias EhKsef.Auth.{Challenge, Operation}
   alias EhKsef.Certificates.{Certificate, Enrollment, Limits}
   alias EhKsef.Invoices.{Export, Metadata, Page}
-  alias EhKsef.Sessions.SessionInfo
+  alias EhKsef.Sending.Status
 
   describe "EhKsef.Auth.Challenge" do
     test "falls back to timestampMs when the ISO timestamp is unusable" do
@@ -337,17 +337,17 @@ defmodule EhKsef.StructsTest do
     end
   end
 
-  describe "EhKsef.Sessions.SessionInfo" do
+  describe "EhKsef.Sending.Status" do
     test "handles a session with no UPO yet" do
-      assert {:ok, info} = SessionInfo.from_api(%{"status" => %{"code" => 150}}, "r")
+      assert {:ok, info} = Status.from_api(%{"status" => %{"code" => 150}}, "r")
 
       assert info.upo_reference_numbers == []
-      refute SessionInfo.finished?(info)
+      refute Status.finished?(info)
     end
 
     test "an unknown status is not finished" do
-      refute SessionInfo.finished?(%SessionInfo{reference_number: "r"})
-      refute SessionInfo.failed?(%SessionInfo{reference_number: "r"})
+      refute Status.finished?(%Status{reference_number: "r"})
+      refute Status.failed?(%Status{reference_number: "r"})
     end
   end
 

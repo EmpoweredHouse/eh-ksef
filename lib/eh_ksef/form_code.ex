@@ -18,7 +18,7 @@ defmodule EhKsef.FormCode do
 
   **FA(2) is accepted only on the TEST environment.** Sending it to DEMO or
   production fails at session open, which is a confusing place to discover a schema
-  problem — so `EhKsef.Sessions.open_online/3` checks and says so plainly.
+  problem — so `EhKsef.Sending.open_interactive/3` checks and says so plainly.
 
   See [Środowiska](https://github.com/CIRFMF/ksef-api/blob/main/srodowiska.md).
   """

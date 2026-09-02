@@ -14,7 +14,7 @@ defmodule EhKsef.UPO do
   document itself belongs in durable storage.
 
   Two kinds are issued: one per invoice, and one collective per closed sending
-  session. `EhKsef.Sessions.invoice_upo/5` and `EhKsef.Sessions.session_upo/4` fetch
+  session. `EhKsef.Sending.invoice_upo/5` and `EhKsef.Sending.session_upo/4` fetch
   them.
 
   See [Sesja: sprawdzenie stanu i pobranie UPO](https://github.com/CIRFMF/ksef-api/blob/main/faktury/sesje/sesja-sprawdzenie-stanu-i-pobranie-upo.md).

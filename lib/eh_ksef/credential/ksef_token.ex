@@ -2,8 +2,9 @@ defmodule EhKsef.Credential.KsefToken do
   @moduledoc """
   Authentication with a KSeF token generated in the taxpayer portal.
 
-  A KSeF token is a long-lived secret you create once at
-  [ksef.mf.gov.pl](https://ksef.mf.gov.pl) and store. Authentication seals the token
+  A KSeF token is a long-lived secret you create once — in the taxpayer portal at
+  [ksef.mf.gov.pl](https://ksef.mf.gov.pl), or programmatically with
+  `EhKsef.Tokens.generate/3` — and then store. Authentication seals the token
   together with the challenge's timestamp using the Ministry of Finance public key,
   and posts the result to `POST /auth/ksef-token`.
 

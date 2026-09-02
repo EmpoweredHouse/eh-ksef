@@ -4,7 +4,8 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
 
   These are what make the document worth generating a client from: without them a
   generator emits methods that take and return nothing. They describe the shapes
-  `EhKsef.Server.View` actually renders, so every property here is camelCase.
+  `EhKsef.Server.JSON` actually renders, so every property here is snake_case —
+  this service's own contract, matching the Elixir API rather than KSeF's camelCase.
 
   Two conventions worth knowing before reading them:
 
@@ -95,7 +96,7 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
         "status" => %{"type" => "integer", "examples" => [400]},
         "detail" => %{"type" => "string", "description" => "A human-readable explanation."},
         "code" => nullable("integer", "KSeF's own numeric error code, when it supplied one."),
-        "traceId" => nullable("string", "KSeF's trace identifier, for support requests."),
+        "trace_id" => nullable("string", "KSeF's trace identifier, for support requests."),
         "errors" => %{
           "type" => "array",
           "description" => "Per-field failures, when the error carries them.",
@@ -131,9 +132,9 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
     object(
       %{
         "context" => nullable_ref("Context", "The taxpayer this instance acts for."),
-        "accessTokenValidUntil" =>
+        "access_token_valid_until" =>
           nullable("string", "When the current access token expires.", format: "date-time"),
-        "referenceNumber" => nullable("string", "The authentication reference number.")
+        "reference_number" => nullable("string", "The authentication reference number.")
       },
       description: "The KSeF session this instance currently holds."
     )
@@ -159,30 +160,31 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
   defp invoice_query_request do
     object(
       %{
-        "subjectType" => %{
+        "subject_type" => %{
           "type" => "string",
           "enum" => Enum.sort(Params.subject_types()),
           "description" =>
-            "How the authenticated context relates to the invoices. " <>
-              "`Subject1` is sales, `Subject2` is purchases."
+            "How the authenticated context relates to the invoices. `subject1` is " <>
+              "sales, `subject2` is purchases. KSeF's own spelling is accepted too."
         },
-        "dateRange" => ref("DateRange"),
-        "ksefNumber" => %{"type" => "string", "description" => "Exact KSeF number."},
-        "invoiceNumber" => %{"type" => "string", "description" => "Exact invoice number."},
-        "sellerNip" => %{"type" => "string", "description" => "Filter by the seller's NIP."},
-        "currencyCodes" => %{
+        "date_range" => ref("DateRange"),
+        "ksef_number" => %{"type" => "string", "description" => "Exact KSeF number."},
+        "invoice_number" => %{"type" => "string", "description" => "Exact invoice number."},
+        "seller_nip" => %{"type" => "string", "description" => "Filter by the seller's NIP."},
+        "currency_codes" => %{
           "type" => "array",
           "items" => %{"type" => "string"},
           "description" => "ISO 4217 codes.",
           "examples" => [["PLN", "EUR"]]
         },
-        "pageOffset" => paging_integer("Zero-based page offset.", 0),
-        "pageSize" => paging_integer("Results per page.", 100)
+        "page_offset" => paging_integer("Zero-based page offset.", 0),
+        "page_size" => paging_integer("Results per page.", 100)
       },
-      required: ["subjectType", "dateRange"],
+      required: ["subject_type", "date_range"],
       description:
-        "Invoice search filters, in KSeF's own camelCase spelling, so a client that " <>
-          "already speaks to KSeF needs no translation layer of its own."
+        "Invoice search filters. Field names are this service's own, in snake_case; enum " <>
+          "values are accepted in KSeF's spelling too, because a client that copied one " <>
+          "out of the Ministry's documentation is not making a mistake."
     )
   end
 
@@ -211,7 +213,7 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
           "format" => "date-time",
           "description" => "End of the range. Omit for an open-ended search."
         },
-        "dateType" => %{
+        "date_type" => %{
           "type" => "string",
           "enum" => Enum.sort(Params.date_types()),
           "default" => "PermanentStorage",
@@ -229,7 +231,7 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
     object(
       %{
         "invoices" => %{"type" => "array", "items" => ref("InvoiceMetadata")},
-        "hasMore" => %{
+        "has_more" => %{
           "type" => "boolean",
           "description" => "Whether a further page exists at the next offset."
         },
@@ -238,50 +240,50 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
           "description" =>
             "KSeF capped the result set. Narrow the range rather than paging further."
         },
-        "permanentStorageHwmDate" =>
+        "permanent_storage_hwm_date" =>
           nullable(
             "string",
             "The high-water mark to resume an incremental sync from.",
             format: "date-time"
           )
       },
-      required: ["invoices", "hasMore", "truncated"]
+      required: ["invoices", "has_more", "truncated"]
     )
   end
 
   defp invoice_metadata do
     object(
       %{
-        "ksefNumber" => %{
+        "ksef_number" => %{
           "type" => "string",
           "examples" => ["5265877635-20260901-01ABCDEF1234-7A"]
         },
-        "invoiceNumber" => nullable("string", "The number printed on the document."),
-        "issueDate" => nullable("string", "The date printed on the invoice.", format: "date"),
-        "invoicingDate" => nullable("string", "When KSeF accepted it.", format: "date-time"),
-        "acquisitionDate" => nullable("string", "When it became visible.", format: "date-time"),
-        "permanentStorageDate" =>
+        "invoice_number" => nullable("string", "The number printed on the document."),
+        "issue_date" => nullable("string", "The date printed on the invoice.", format: "date"),
+        "invoicing_date" => nullable("string", "When KSeF accepted it.", format: "date-time"),
+        "acquisition_date" => nullable("string", "When it became visible.", format: "date-time"),
+        "permanent_storage_date" =>
           nullable("string", "The incremental-sync cursor.", format: "date-time"),
         "seller" => nullable_ref("Party", "The selling party."),
         "buyer" => nullable_ref("Party", "The buying party."),
-        "netAmount" => amount("The net total."),
-        "grossAmount" => amount("The gross total."),
-        "vatAmount" => amount("The VAT total."),
+        "net_amount" => amount("The net total."),
+        "gross_amount" => amount("The gross total."),
+        "vat_amount" => amount("The VAT total."),
         "currency" => nullable("string", "ISO 4217 code."),
-        "invoicingMode" => %{
+        "invoicing_mode" => %{
           "type" => ["string", "null"],
           "enum" => ["online", "offline", nil],
           "description" => "Whether the invoice was issued online or in offline mode."
         },
-        "invoiceType" =>
+        "invoice_type" =>
           nullable("string", "Document type, e.g. `vat`, `correction`, `advance`."),
-        "formCode" => nullable_ref("FormCode", "The schema the invoice was issued under."),
-        "selfInvoicing" => %{"type" => "boolean"},
-        "hasAttachment" => %{"type" => "boolean"},
-        "invoiceHash" => nullable("string", "SHA-256 of the invoice XML, Base64-encoded."),
-        "hashOfCorrectedInvoice" => nullable("string", "Set on a correction.")
+        "form_code" => nullable_ref("FormCode", "The schema the invoice was issued under."),
+        "self_invoicing" => %{"type" => "boolean"},
+        "has_attachment" => %{"type" => "boolean"},
+        "invoice_hash" => nullable("string", "SHA-256 of the invoice XML, Base64-encoded."),
+        "hash_of_corrected_invoice" => nullable("string", "Set on a correction.")
       },
-      required: ["ksefNumber"]
+      required: ["ksef_number"]
     )
   end
 
@@ -297,7 +299,7 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
 
   defp party do
     object(%{
-      "identifierType" => nullable("string", "How the party is identified, e.g. `nip`."),
+      "identifier_type" => nullable("string", "How the party is identified, e.g. `nip`."),
       "identifier" => nullable("string", "The identifier value."),
       "name" => nullable("string", "The party's name.")
     })
@@ -305,8 +307,8 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
 
   defp form_code do
     object(%{
-      "systemCode" => %{"type" => "string", "examples" => ["FA (3)"]},
-      "schemaVersion" => %{"type" => "string", "examples" => ["1-0E"]},
+      "system_code" => %{"type" => "string", "examples" => ["FA (3)"]},
+      "schema_version" => %{"type" => "string", "examples" => ["1-0E"]},
       "value" => %{"type" => "string", "examples" => ["FA"]}
     })
   end
@@ -319,16 +321,16 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
   defp submission_result do
     object(
       %{
-        "sessionReferenceNumber" => %{
+        "session_reference_number" => %{
           "type" => "string",
           "examples" => ["20260901-SE-ABC"]
         },
-        "invoiceReferenceNumber" => %{
+        "invoice_reference_number" => %{
           "type" => "string",
           "examples" => ["20260901-EI-ABC"]
         },
         "status" => %{"type" => "string", "enum" => ["pending", "accepted", "rejected"]},
-        "ksefNumber" =>
+        "ksef_number" =>
           nullable("string", "Present once KSeF has accepted the invoice.")
           |> Map.put("examples", ["5265877635-20260901-01ABCDEF1234-7A"]),
         "errors" => %{
@@ -338,7 +340,7 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
         },
         "upo" => nullable_ref("Upo", "The legal proof of issue, once available.")
       },
-      required: ["sessionReferenceNumber", "invoiceReferenceNumber", "status"],
+      required: ["session_reference_number", "invoice_reference_number", "status"],
       description:
         "Without `wait=true` only the reference numbers and `status: \"pending\"` are " <>
           "returned and the caller polls; with it, the remaining fields are filled in."
@@ -348,13 +350,13 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
   defp upo do
     object(
       %{
-        "referenceNumber" => %{"type" => "string"},
+        "reference_number" => %{"type" => "string"},
         "xml" => %{
           "type" => "string",
           "description" => "The signed UPO document. This is the evidence; keep it."
         }
       },
-      required: ["referenceNumber", "xml"],
+      required: ["reference_number", "xml"],
       description: "Urzędowe Poświadczenie Odbioru — the official confirmation of receipt."
     )
   end
@@ -364,10 +366,10 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
   defp export_started do
     object(
       %{
-        "referenceNumber" => %{"type" => "string", "examples" => ["20260901-EX-ABC"]},
+        "reference_number" => %{"type" => "string", "examples" => ["20260901-EX-ABC"]},
         "encryption" => ref("Encryption")
       },
-      required: ["referenceNumber", "encryption"],
+      required: ["reference_number", "encryption"],
       description:
         "KSeF does not store the encryption key, so it is returned here and nowhere " <>
           "else. Without it the export package cannot be decrypted."
@@ -387,13 +389,13 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
   defp export_status do
     object(
       %{
-        "referenceNumber" => %{"type" => "string"},
-        "statusCode" => nullable("integer", "KSeF's own progress code."),
-        "statusDescription" => nullable("string", "KSeF's description of that code."),
-        "completedAt" =>
+        "reference_number" => %{"type" => "string"},
+        "status_code" => nullable("integer", "KSeF's own progress code."),
+        "status_description" => nullable("string", "KSeF's description of that code."),
+        "completed_at" =>
           nullable("string", "When the package became ready.", format: "date-time"),
-        "expiresAt" => nullable("string", "After this the parts are gone.", format: "date-time"),
-        "invoiceCount" => nullable("integer", "How many invoices the package holds."),
+        "expires_at" => nullable("string", "After this the parts are gone.", format: "date-time"),
+        "invoice_count" => nullable("integer", "How many invoices the package holds."),
         "size" => nullable("integer", "Total size in bytes."),
         "parts" => %{
           "type" => "array",
@@ -401,14 +403,15 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
           "description" => "Empty until the export completes."
         },
         "truncated" => %{"type" => "boolean", "description" => "KSeF capped the export."},
-        "lastIssueDate" => nullable("string", "Latest issue date included.", format: "date"),
-        "lastInvoicingDate" => nullable("string", "Latest invoicing date.", format: "date-time"),
-        "lastPermanentStorageDate" =>
+        "last_issue_date" => nullable("string", "Latest issue date included.", format: "date"),
+        "last_invoicing_date" =>
+          nullable("string", "Latest invoicing date.", format: "date-time"),
+        "last_permanent_storage_date" =>
           nullable("string", "Latest permanent-storage date.", format: "date-time"),
-        "permanentStorageHwmDate" =>
+        "permanent_storage_hwm_date" =>
           nullable("string", "Resume an incremental export here.", format: "date-time")
       },
-      required: ["referenceNumber", "parts", "truncated"]
+      required: ["reference_number", "parts", "truncated"]
     )
   end
 
@@ -425,9 +428,9 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
         },
         "size" => nullable("integer", "Decrypted size in bytes."),
         "hash" => nullable("string", "SHA-256 of the decrypted part, Base64-encoded."),
-        "encryptedSize" => nullable("integer", "Size as downloaded."),
-        "encryptedHash" => nullable("string", "SHA-256 of the encrypted part."),
-        "expiresAt" => nullable("string", "When the URL stops working.", format: "date-time")
+        "encrypted_size" => nullable("integer", "Size as downloaded."),
+        "encrypted_hash" => nullable("string", "SHA-256 of the encrypted part."),
+        "expires_at" => nullable("string", "When the URL stops working.", format: "date-time")
       },
       required: ["ordinal", "method", "url"]
     )
@@ -439,16 +442,16 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
     object(
       %{
         "certificates" => %{"type" => "array", "items" => ref("Certificate")},
-        "hasMore" => %{"type" => "boolean"}
+        "has_more" => %{"type" => "boolean"}
       },
-      required: ["certificates", "hasMore"]
+      required: ["certificates", "has_more"]
     )
   end
 
   defp certificate do
     object(
       %{
-        "serialNumber" => %{"type" => "string"},
+        "serial_number" => %{"type" => "string"},
         "name" => nullable("string", "The name given when the certificate was requested."),
         "type" => %{
           "type" => ["string", "null"],
@@ -459,14 +462,14 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
           "type" => ["string", "null"],
           "enum" => ["active", "blocked", "revoked", "expired", nil]
         },
-        "commonName" => nullable("string", "The certificate's CN."),
-        "subjectIdentifier" => nullable_ref("SubjectIdentifier", "Who the certificate is for."),
-        "validFrom" => nullable("string", "Start of validity.", format: "date-time"),
-        "validTo" => nullable("string", "End of validity.", format: "date-time"),
-        "lastUseDate" => nullable("string", "When it was last used.", format: "date-time"),
-        "requestDate" => nullable("string", "When it was requested.", format: "date-time")
+        "common_name" => nullable("string", "The certificate's CN."),
+        "subject_identifier" => nullable_ref("SubjectIdentifier", "Who the certificate is for."),
+        "valid_from" => nullable("string", "Start of validity.", format: "date-time"),
+        "valid_to" => nullable("string", "End of validity.", format: "date-time"),
+        "last_use_date" => nullable("string", "When it was last used.", format: "date-time"),
+        "request_date" => nullable("string", "When it was requested.", format: "date-time")
       },
-      required: ["serialNumber"],
+      required: ["serial_number"],
       description:
         "Metadata only. The certificate material itself comes from " <>
           "`EhKsef.Certificates.retrieve/3`, not from this listing."
@@ -486,7 +489,7 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
   defp certificate_limits do
     object(
       %{
-        "canRequest" => %{
+        "can_request" => %{
           "type" => "boolean",
           "description" =>
             "KSeF's own verdict. Prefer it to comparing the numbers yourself — other " <>
@@ -495,7 +498,7 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
         "enrollment" => ref("Allowance"),
         "certificate" => ref("Allowance")
       },
-      required: ["canRequest", "enrollment", "certificate"]
+      required: ["can_request", "enrollment", "certificate"]
     )
   end
 

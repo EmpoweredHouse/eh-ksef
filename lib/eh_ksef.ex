@@ -27,8 +27,9 @@ defmodule EhKsef do
   | Authentication and sessions | `EhKsef.Auth`, `EhKsef.Session` | `/auth/*` |
   | Credentials | `EhKsef.Credential.Certificate`, `EhKsef.Credential.KsefToken` | — |
   | KSeF certificates | `EhKsef.Certificates` | `/certificates/*` |
+  | KSeF tokens | `EhKsef.Tokens` | `/tokens/*` |
   | Fetching invoices | `EhKsef.Invoices` | `/invoices/*` |
-  | Sending invoices | `EhKsef.Sessions` | `/sessions/*` |
+  | Sending invoices | `EhKsef.Sending` | `/sessions/*` |
   | Invoice XML | `EhKsef.Invoice.Parser`, `EhKsef.Invoice.Builder` | — |
   | Errors | `EhKsef.Error` | — |
   | Protocol limits | `EhKsef.Limits` | `/limits/*` |

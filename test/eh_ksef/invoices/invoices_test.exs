@@ -31,6 +31,107 @@ defmodule EhKsef.InvoicesTest do
     }
   end
 
+  describe "filter vocabulary" do
+    test ":seller and :buyer mean the same as KSeF's numbered subject types" do
+      seller = Query.new(subject_type: :seller, date_from: ~U[2026-08-01 00:00:00Z])
+      buyer = Query.new(subject_type: :buyer, date_from: ~U[2026-08-01 00:00:00Z])
+
+      assert Query.to_params(seller)["subjectType"] == "Subject1"
+      assert Query.to_params(buyer)["subjectType"] == "Subject2"
+
+      # The numbered names stay valid; the aliases are for readers, not a migration.
+      numbered = Query.new(subject_type: :subject1, date_from: ~U[2026-08-01 00:00:00Z])
+      assert Query.to_params(numbered) == Query.to_params(seller)
+    end
+
+    test "a Date range covers the whole of both days" do
+      filters =
+        Query.new(subject_type: :buyer, date_from: ~D[2026-08-01], date_to: ~D[2026-08-31])
+
+      params = Query.to_params(filters)
+
+      assert params["dateRange"]["from"] == "2026-08-01T00:00:00Z"
+
+      # Midnight as the end would silently exclude every invoice dated the 31st,
+      # which is the whole reason a Date is not just passed straight through.
+      assert params["dateRange"]["to"] =~ "2026-08-31T23:59:59"
+    end
+
+    test "a single-day Date range is not empty" do
+      filters =
+        Query.new(subject_type: :buyer, date_from: ~D[2026-08-15], date_to: ~D[2026-08-15])
+
+      {from, to} = Query.range(filters)
+
+      assert DateTime.compare(to, from) == :gt
+      assert DateTime.diff(to, from, :second) > 86_000
+    end
+
+    test "still rejects a backwards Date range" do
+      assert {:error, %EhKsef.Error{kind: :validation}} =
+               Query.new_safe(
+                 subject_type: :seller,
+                 date_from: ~D[2026-09-10],
+                 date_to: ~D[2026-09-01]
+               )
+    end
+
+    test "rejects an unknown subject type rather than passing it through" do
+      assert {:error, %NimbleOptions.ValidationError{key: :subject_type}} =
+               Query.new_safe(subject_type: :vendor, date_from: ~U[2026-08-01 00:00:00Z])
+    end
+  end
+
+  describe "get_and_parse/4" do
+    @invoice_xml """
+    <?xml version="1.0" encoding="UTF-8"?>
+    <Faktura xmlns="http://crd.gov.pl/wzor/2023/06/29/12648/">
+      <Fa>
+        <KodWaluty>PLN</KodWaluty>
+        <P_1>2026-09-01</P_1>
+        <P_2>FV/2026/09/001</P_2>
+        <P_15>1230.00</P_15>
+      </Fa>
+    </Faktura>
+    """
+
+    test "returns the XML alongside the parsed struct", ctx do
+      stub_raw(@invoice_xml, content_type: "application/xml")
+
+      assert {:ok, xml, invoice} =
+               Invoices.get_and_parse(
+                 ctx.config,
+                 ctx.session,
+                 "5265877635-20260901-01ABCDEF1234-7A"
+               )
+
+      assert invoice.number == "FV/2026/09/001"
+
+      # The XML is the document KSeF issued; the struct covers the common path of a
+      # schema with hundreds of optional elements. Returning only the struct would
+      # quietly throw the document away.
+      assert xml == @invoice_xml
+    end
+
+    test "surfaces a download failure without attempting to parse", ctx do
+      stub_json(%{"title" => "Not Found"}, status: 404)
+
+      assert {:error, %EhKsef.Error{kind: :not_found}} =
+               Invoices.get_and_parse(ctx.config, ctx.session, "nope")
+    end
+
+    test "surfaces a parse failure as a parse failure", ctx do
+      stub_raw("not xml at all", content_type: "application/xml")
+
+      assert {:error, %EhKsef.Error{}} =
+               Invoices.get_and_parse(
+                 ctx.config,
+                 ctx.session,
+                 "5265877635-20260901-01ABCDEF1234-7A"
+               )
+    end
+  end
+
   describe "query_metadata/4" do
     test "sends paging and the filter body", ctx do
       test_pid = self()
@@ -107,16 +208,77 @@ defmodule EhKsef.InvoicesTest do
       _ = ctx
     end
 
-    test "rejects a page size above the cap before making a request", ctx do
-      # KSeF caps pageSize at 100; sending more is rejected remotely, which costs
-      # a request and returns a Polish error message.
+    test "rejects a page size outside the documented range", ctx do
+      # pageSize on this endpoint is 10..250. KSeF refuses anything else with an
+      # opaque code 21405 that names no parameter, so it is checked locally.
       assert {:error, %EhKsef.Error{kind: :validation, message: message}} =
                Invoices.query_metadata(ctx.config, ctx.session, ctx.filters, page_size: 5_000)
 
-      assert message =~ "between 1 and 100"
+      assert message =~ "between 10 and 250"
+
+      # Below the minimum is just as invalid as above the maximum — a bound that
+      # is easy to get wrong, since most APIs allow 1.
+      assert {:error, %EhKsef.Error{kind: :validation}} =
+               Invoices.query_metadata(ctx.config, ctx.session, ctx.filters, page_size: 5)
 
       assert {:error, %EhKsef.Error{kind: :validation}} =
                Invoices.query_metadata(ctx.config, ctx.session, ctx.filters, page_size: 0)
+    end
+
+    test "rejects a date range wider than KSeF accepts, without making a request", ctx do
+      # A 365-day window is answered by production with the same opaque
+      # HTTP 400 code 21405 "Żądanie jest nieprawidłowe." that a bad page size
+      # earns, naming no field. The stub flunks so that a regression here shows up
+      # as a request that should never have left.
+      stub_with(fn _conn -> flunk("query_metadata/4 sent a request for an over-wide range") end)
+
+      filters =
+        EhKsef.Invoices.Query.new(
+          subject_type: :subject1,
+          date_from: ~U[2026-01-01 00:00:00Z],
+          date_to: ~U[2026-12-31 23:59:59Z]
+        )
+
+      assert {:error, %EhKsef.Error{kind: :validation, message: message}} =
+               Invoices.query_metadata(ctx.config, ctx.session, filters)
+
+      assert message =~ "at most 89 days apart"
+      assert message =~ "date_from"
+      assert message =~ "date_to"
+    end
+
+    test "accepts the widest range KSeF allows", ctx do
+      # Exactly 89 days is the window `stream_metadata/4` itself sends, so the
+      # guard must not reject it.
+      stub_json(%{"invoices" => [], "hasMore" => false})
+
+      filters =
+        EhKsef.Invoices.Query.new(
+          subject_type: :subject1,
+          date_from: ~U[2026-01-01 00:00:00Z],
+          date_to: ~U[2026-03-31 00:00:00Z]
+        )
+
+      assert {:ok, _page} = Invoices.query_metadata(ctx.config, ctx.session, filters)
+    end
+
+    test "leaves an open-ended range to KSeF", ctx do
+      # Without a `date_to` there is no width to measure, and whether KSeF applies
+      # the rule at all in that case is unverified — so the request goes out.
+      stub_json(%{"invoices" => [], "hasMore" => false})
+
+      filters =
+        EhKsef.Invoices.Query.new(subject_type: :subject1, date_from: ~U[2020-01-01 00:00:00Z])
+
+      assert {:ok, _page} = Invoices.query_metadata(ctx.config, ctx.session, filters)
+    end
+
+    test "accepts a page size the old validation wrongly rejected", ctx do
+      # 101..250 is valid on this endpoint; an earlier cap of 100 refused it.
+      stub_json(%{"invoices" => [], "hasMore" => false})
+
+      assert {:ok, _page} =
+               Invoices.query_metadata(ctx.config, ctx.session, ctx.filters, page_size: 250)
     end
 
     test "rejects invalid filters before making a request", ctx do
@@ -418,15 +580,59 @@ defmodule EhKsef.InvoicesTest do
         conn |> Conn.put_status(201) |> Req.Test.json(%{"referenceNumber" => "20260901-EX-ABC"})
       end)
 
-      assert {:ok, export, encryption} =
-               Invoices.export_with_encryption(ctx.config, ctx.session, ctx.filters)
+      assert {:ok, export} = Invoices.export(ctx.config, ctx.session, ctx.filters)
 
       assert export.reference_number == "20260901-EX-ABC"
+
+      # KSeF does not store the key, so an export that did not hand it back would
+      # be an unreadable package with no way to notice until decryption.
+      assert %EhKsef.Crypto.Encryption{} = export.encryption
 
       assert_received {:raw, raw, body}
       assert body["encryption"]["encryptedSymmetricKey"]
       assert body["encryption"]["initializationVector"]
-      refute raw =~ Base.encode64(encryption.key)
+      refute raw =~ Base.encode64(export.encryption.key)
+    end
+
+    test "rejects a date range wider than KSeF accepts, without making a request", ctx do
+      # `POST /invoices/exports` nests the same `InvoiceQueryFilters` schema as
+      # `POST /invoices/query/metadata`, where a wider range earns an opaque
+      # code 21405. The stub flunks so a regression shows up as a request that
+      # should never have left.
+      stub_with(fn _conn -> flunk("export/4 sent a request for an over-wide range") end)
+
+      filters =
+        EhKsef.Invoices.Query.new(
+          subject_type: :subject1,
+          date_from: ~U[2026-01-01 00:00:00Z],
+          date_to: ~U[2026-12-31 23:59:59Z]
+        )
+
+      assert {:error, %EhKsef.Error{kind: :validation, message: message}} =
+               Invoices.export(ctx.config, ctx.session, filters)
+
+      assert message =~ "at most 89 days apart"
+    end
+
+    test "a status poll on an export keeps its key", ctx do
+      stub_with(fn conn ->
+        case conn.method do
+          "POST" ->
+            conn
+            |> Conn.put_status(201)
+            |> Req.Test.json(%{"referenceNumber" => "20260901-EX-ABC"})
+
+          "GET" ->
+            Req.Test.json(conn, %{"status" => %{"code" => 200, "description" => "Zakończony"}})
+        end
+      end)
+
+      assert {:ok, export} = Invoices.export(ctx.config, ctx.session, ctx.filters)
+      assert {:ok, refreshed} = Invoices.export_status(ctx.config, ctx.session, export)
+
+      # Refreshing status must not drop the only copy of the key in existence.
+      assert refreshed.encryption == export.encryption
+      assert refreshed.status_code == 200
     end
 
     test "await_export returns once the package is ready", ctx do

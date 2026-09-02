@@ -55,7 +55,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie listy aktywnych sesji",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Aktywne-sesje/paths/~1auth~1sessions/get",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :delete,
@@ -64,7 +64,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Unieważnienie aktualnej sesji uwierzytelnienia",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Aktywne-sesje/paths/~1auth~1sessions~1current/delete",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :delete,
@@ -73,7 +73,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Unieważnienie sesji uwierzytelnienia",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Aktywne-sesje/paths/~1auth~1sessions~1%7BreferenceNumber%7D/delete",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :post,
@@ -82,7 +82,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Wysyłka wniosku certyfikacyjnego",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Certyfikaty/paths/~1certificates~1enrollments/post",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :get,
@@ -91,7 +91,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie danych do wniosku certyfikacyjnego",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Certyfikaty/paths/~1certificates~1enrollments~1data/get",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :get,
@@ -101,7 +101,7 @@ defmodule EhKsef.OpenAPI do
         "Pobranie statusu przetwarzania wniosku certyfikacyjnego\n\nStatus wniosku jest dostępny przez 30 dni.",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Certyfikaty/paths/~1certificates~1enrollments~1%7BreferenceNumber%7D/get",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :get,
@@ -110,7 +110,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie danych o limitach certyfikatów",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Certyfikaty/paths/~1certificates~1limits/get",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :post,
@@ -119,7 +119,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie listy metadanych certyfikatów",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Certyfikaty/paths/~1certificates~1query/post",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :post,
@@ -128,7 +128,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie certyfikatu lub listy certyfikatów",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Certyfikaty/paths/~1certificates~1retrieve/post",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :post,
@@ -137,7 +137,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Unieważnienie certyfikatu",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Certyfikaty/paths/~1certificates~1%7BcertificateSerialNumber%7D~1revoke/post",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :get,
@@ -146,7 +146,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie certyfikatów",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Certyfikaty-klucza-publicznego/paths/~1security~1public-key-certificates/get",
-      rate_limit: %{group: nil, per_second: 60, per_minute: nil, per_hour: nil}
+      rate_limit: %{per_second: 60, per_minute: nil, per_hour: nil, group: nil}
     },
     %{
       method: :get,
@@ -155,7 +155,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie limitów dla bieżącego kontekstu",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Limity-i-ograniczenia/paths/~1limits~1context/get",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :get,
@@ -164,7 +164,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie limitów dla bieżącego podmiotu",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Limity-i-ograniczenia/paths/~1limits~1subject/get",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :get,
@@ -173,7 +173,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie aktualnie obowiązujących limitów API",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Limity-i-ograniczenia/paths/~1rate-limits/get",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :post,
@@ -182,7 +182,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Nadanie uprawnień podmiotowych",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Nadawanie-uprawnien/paths/~1permissions~1authorizations~1grants/post",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :post,
@@ -191,7 +191,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Nadanie podmiotom uprawnień do obsługi faktur",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Nadawanie-uprawnien/paths/~1permissions~1entities~1grants/post",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :post,
@@ -200,7 +200,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Nadanie uprawnień administratora podmiotu unijnego",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Nadawanie-uprawnien/paths/~1permissions~1eu-entities~1administration~1grants/post",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :post,
@@ -209,7 +209,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Nadanie uprawnień reprezentanta podmiotu unijnego",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Nadawanie-uprawnien/paths/~1permissions~1eu-entities~1grants/post",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :post,
@@ -218,7 +218,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Nadanie uprawnień w sposób pośredni",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Nadawanie-uprawnien/paths/~1permissions~1indirect~1grants/post",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :post,
@@ -227,7 +227,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Nadanie osobom fizycznym uprawnień do pracy w KSeF",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Nadawanie-uprawnien/paths/~1permissions~1persons~1grants/post",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :post,
@@ -236,7 +236,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Nadanie uprawnień administratora podmiotu podrzędnego",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Nadawanie-uprawnien/paths/~1permissions~1subunits~1grants/post",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :delete,
@@ -245,7 +245,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Odebranie uprawnień podmiotowych",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Odbieranie-uprawnien/paths/~1permissions~1authorizations~1grants~1%7BpermissionId%7D/delete",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :delete,
@@ -254,7 +254,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Odebranie uprawnień",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Odbieranie-uprawnien/paths/~1permissions~1common~1grants~1%7BpermissionId%7D/delete",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :get,
@@ -263,7 +263,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Sprawdzenie statusu zgody na wystawianie faktur z załącznikiem",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Operacje/paths/~1permissions~1attachments~1status/get",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :get,
@@ -272,7 +272,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie statusu operacji",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Operacje/paths/~1permissions~1operations~1%7BreferenceNumber%7D/get",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :post,
@@ -281,7 +281,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Eksport paczki faktur",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Pobieranie-faktur/paths/~1invoices~1exports/post",
-      rate_limit: %{group: "invoiceExport", per_second: 8, per_minute: 16, per_hour: 20}
+      rate_limit: %{per_second: 8, per_minute: 16, per_hour: 20, group: "invoiceExport"}
     },
     %{
       method: :get,
@@ -290,7 +290,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie statusu eksportu paczki faktur",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Pobieranie-faktur/paths/~1invoices~1exports~1%7BreferenceNumber%7D/get",
-      rate_limit: %{group: "invoiceExportStatus", per_second: 10, per_minute: 60, per_hour: 600}
+      rate_limit: %{per_second: 10, per_minute: 60, per_hour: 600, group: "invoiceExportStatus"}
     },
     %{
       method: :get,
@@ -299,7 +299,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie faktury po numerze KSeF",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Pobieranie-faktur/paths/~1invoices~1ksef~1%7BksefNumber%7D/get",
-      rate_limit: %{group: "invoiceDownload", per_second: 8, per_minute: 16, per_hour: 64}
+      rate_limit: %{per_second: 8, per_minute: 16, per_hour: 64, group: "invoiceDownload"}
     },
     %{
       method: :post,
@@ -308,7 +308,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie listy metadanych faktur",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Pobieranie-faktur/paths/~1invoices~1query~1metadata/post",
-      rate_limit: %{group: "invoiceMetadata", per_second: 8, per_minute: 16, per_hour: 20}
+      rate_limit: %{per_second: 8, per_minute: 16, per_hour: 20, group: "invoiceMetadata"}
     },
     %{
       method: :get,
@@ -317,7 +317,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie listy sesji",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Status-wysylki-i-UPO/paths/~1sessions/get",
-      rate_limit: %{group: "sessionList", per_second: 5, per_minute: 10, per_hour: 60}
+      rate_limit: %{per_second: 5, per_minute: 10, per_hour: 60, group: "sessionList"}
     },
     %{
       method: :get,
@@ -326,7 +326,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie statusu sesji",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Status-wysylki-i-UPO/paths/~1sessions~1%7BreferenceNumber%7D/get",
-      rate_limit: %{group: "sessionMisc", per_second: 10, per_minute: 120, per_hour: 1200}
+      rate_limit: %{per_second: 10, per_minute: 120, per_hour: 1200, group: "sessionMisc"}
     },
     %{
       method: :get,
@@ -335,7 +335,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie faktur sesji",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Status-wysylki-i-UPO/paths/~1sessions~1%7BreferenceNumber%7D~1invoices/get",
-      rate_limit: %{group: "sessionInvoiceList", per_second: 10, per_minute: 20, per_hour: 200}
+      rate_limit: %{per_second: 10, per_minute: 20, per_hour: 200, group: "sessionInvoiceList"}
     },
     %{
       method: :get,
@@ -344,7 +344,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie niepoprawnie przetworzonych faktur sesji",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Status-wysylki-i-UPO/paths/~1sessions~1%7BreferenceNumber%7D~1invoices~1failed/get",
-      rate_limit: %{group: "sessionInvoiceList", per_second: 10, per_minute: 20, per_hour: 200}
+      rate_limit: %{per_second: 10, per_minute: 20, per_hour: 200, group: "sessionInvoiceList"}
     },
     %{
       method: :get,
@@ -353,7 +353,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie UPO faktury z sesji na podstawie numeru KSeF",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Status-wysylki-i-UPO/paths/~1sessions~1%7BreferenceNumber%7D~1invoices~1ksef~1%7BksefNumber%7D~1upo/get",
-      rate_limit: %{group: "sessionMisc", per_second: 10, per_minute: 120, per_hour: 1200}
+      rate_limit: %{per_second: 10, per_minute: 120, per_hour: 1200, group: "sessionMisc"}
     },
     %{
       method: :get,
@@ -362,7 +362,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie statusu faktury z sesji",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Status-wysylki-i-UPO/paths/~1sessions~1%7BreferenceNumber%7D~1invoices~1%7BinvoiceReferenceNumber%7D/get",
-      rate_limit: %{group: "invoiceStatus", per_second: 30, per_minute: 120, per_hour: 1200}
+      rate_limit: %{per_second: 30, per_minute: 120, per_hour: 1200, group: "invoiceStatus"}
     },
     %{
       method: :get,
@@ -371,7 +371,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie UPO faktury z sesji na podstawie numeru referencyjnego faktury",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Status-wysylki-i-UPO/paths/~1sessions~1%7BreferenceNumber%7D~1invoices~1%7BinvoiceReferenceNumber%7D~1upo/get",
-      rate_limit: %{group: "sessionMisc", per_second: 10, per_minute: 120, per_hour: 1200}
+      rate_limit: %{per_second: 10, per_minute: 120, per_hour: 1200, group: "sessionMisc"}
     },
     %{
       method: :get,
@@ -380,7 +380,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie UPO dla sesji",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Status-wysylki-i-UPO/paths/~1sessions~1%7BreferenceNumber%7D~1upo~1%7BupoReferenceNumber%7D/get",
-      rate_limit: %{group: "sessionMisc", per_second: 10, per_minute: 120, per_hour: 1200}
+      rate_limit: %{per_second: 10, per_minute: 120, per_hour: 1200, group: "sessionMisc"}
     },
     %{
       method: :get,
@@ -389,7 +389,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie listy wygenerowanych tokenów",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Tokeny-KSeF/paths/~1tokens/get",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :post,
@@ -398,7 +398,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Wygenerowanie nowego tokena",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Tokeny-KSeF/paths/~1tokens/post",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :delete,
@@ -407,7 +407,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Unieważnienie tokena",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Tokeny-KSeF/paths/~1tokens~1%7BreferenceNumber%7D/delete",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :get,
@@ -416,7 +416,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie statusu tokena",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Tokeny-KSeF/paths/~1tokens~1%7BreferenceNumber%7D/get",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :get,
@@ -425,7 +425,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie listy dostawców usług Peppol",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Uslugi-Peppol/paths/~1peppol~1query/get",
-      rate_limit: %{group: nil, per_second: 60, per_minute: nil, per_hour: nil}
+      rate_limit: %{per_second: 60, per_minute: nil, per_hour: nil, group: nil}
     },
     %{
       method: :post,
@@ -434,7 +434,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Inicjalizacja uwierzytelnienia",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Uzyskiwanie-dostepu/paths/~1auth~1challenge/post",
-      rate_limit: %{group: nil, per_second: 60, per_minute: nil, per_hour: nil}
+      rate_limit: %{per_second: 60, per_minute: nil, per_hour: nil, group: nil}
     },
     %{
       method: :post,
@@ -443,7 +443,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Uwierzytelnienie z wykorzystaniem tokena KSeF",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Uzyskiwanie-dostepu/paths/~1auth~1ksef-token/post",
-      rate_limit: %{group: nil, per_second: 60, per_minute: nil, per_hour: nil}
+      rate_limit: %{per_second: 60, per_minute: nil, per_hour: nil, group: nil}
     },
     %{
       method: :post,
@@ -452,7 +452,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie tokenów dostępowych",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Uzyskiwanie-dostepu/paths/~1auth~1token~1redeem/post",
-      rate_limit: %{group: nil, per_second: 60, per_minute: nil, per_hour: nil}
+      rate_limit: %{per_second: 60, per_minute: nil, per_hour: nil, group: nil}
     },
     %{
       method: :post,
@@ -461,7 +461,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Odświeżenie tokena dostępowego",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Uzyskiwanie-dostepu/paths/~1auth~1token~1refresh/post",
-      rate_limit: %{group: nil, per_second: 60, per_minute: nil, per_hour: nil}
+      rate_limit: %{per_second: 60, per_minute: nil, per_hour: nil, group: nil}
     },
     %{
       method: :post,
@@ -470,7 +470,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Uwierzytelnienie z wykorzystaniem podpisu XAdES",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Uzyskiwanie-dostepu/paths/~1auth~1xades-signature/post",
-      rate_limit: %{group: nil, per_second: 60, per_minute: nil, per_hour: nil}
+      rate_limit: %{per_second: 60, per_minute: nil, per_hour: nil, group: nil}
     },
     %{
       method: :get,
@@ -479,7 +479,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie statusu uwierzytelniania",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Uzyskiwanie-dostepu/paths/~1auth~1%7BreferenceNumber%7D/get",
-      rate_limit: %{group: nil, per_second: 60, per_minute: nil, per_hour: nil}
+      rate_limit: %{per_second: 60, per_minute: nil, per_hour: nil, group: nil}
     },
     %{
       method: :post,
@@ -488,7 +488,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Otwarcie sesji interaktywnej",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Wysylka-interaktywna/paths/~1sessions~1online/post",
-      rate_limit: %{group: "onlineSession", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "onlineSession"}
     },
     %{
       method: :post,
@@ -497,7 +497,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Zamknięcie sesji interaktywnej",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Wysylka-interaktywna/paths/~1sessions~1online~1%7BreferenceNumber%7D~1close/post",
-      rate_limit: %{group: "onlineSession", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "onlineSession"}
     },
     %{
       method: :post,
@@ -506,7 +506,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Wysłanie faktury",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Wysylka-interaktywna/paths/~1sessions~1online~1%7BreferenceNumber%7D~1invoices/post",
-      rate_limit: %{group: "invoiceSend", per_second: 10, per_minute: 30, per_hour: 180}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 180, group: "invoiceSend"}
     },
     %{
       method: :post,
@@ -515,7 +515,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Otwarcie sesji wsadowej",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Wysylka-wsadowa/paths/~1sessions~1batch/post",
-      rate_limit: %{group: "batchSession", per_second: 10, per_minute: 20, per_hour: 60}
+      rate_limit: %{per_second: 10, per_minute: 20, per_hour: 60, group: "batchSession"}
     },
     %{
       method: :post,
@@ -524,7 +524,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Zamknięcie sesji wsadowej",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Wysylka-wsadowa/paths/~1sessions~1batch~1%7BreferenceNumber%7D~1close/post",
-      rate_limit: %{group: "batchSession", per_second: 10, per_minute: 20, per_hour: 60}
+      rate_limit: %{per_second: 10, per_minute: 20, per_hour: 60, group: "batchSession"}
     },
     %{
       method: :post,
@@ -533,7 +533,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie listy uprawnień podmiotowych do obsługi faktur",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Wyszukiwanie-nadanych-uprawnien/paths/~1permissions~1query~1authorizations~1grants/post",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :post,
@@ -542,7 +542,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie listy uprawnień do obsługi faktur w bieżącym kontekście",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Wyszukiwanie-nadanych-uprawnien/paths/~1permissions~1query~1entities~1grants/post",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :get,
@@ -551,7 +551,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie listy ról podmiotu",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Wyszukiwanie-nadanych-uprawnien/paths/~1permissions~1query~1entities~1roles/get",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :post,
@@ -561,7 +561,7 @@ defmodule EhKsef.OpenAPI do
         "Pobranie listy uprawnień administratorów lub reprezentantów podmiotów unijnych uprawnionych do samofakturowania",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Wyszukiwanie-nadanych-uprawnien/paths/~1permissions~1query~1eu-entities~1grants/post",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :post,
@@ -570,7 +570,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie listy własnych uprawnień",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Wyszukiwanie-nadanych-uprawnien/paths/~1permissions~1query~1personal~1grants/post",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :post,
@@ -579,7 +579,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie listy uprawnień do pracy w KSeF nadanych osobom fizycznym lub podmiotom",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Wyszukiwanie-nadanych-uprawnien/paths/~1permissions~1query~1persons~1grants/post",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :post,
@@ -588,7 +588,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie listy podmiotów podrzędnych",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Wyszukiwanie-nadanych-uprawnien/paths/~1permissions~1query~1subordinate-entities~1roles/post",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     },
     %{
       method: :post,
@@ -597,7 +597,7 @@ defmodule EhKsef.OpenAPI do
       summary: "Pobranie listy uprawnień administratorów jednostek i podmiotów podrzędnych",
       docs_url:
         "https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Wyszukiwanie-nadanych-uprawnien/paths/~1permissions~1query~1subunits~1grants/post",
-      rate_limit: %{group: "other", per_second: 10, per_minute: 30, per_hour: 120}
+      rate_limit: %{per_second: 10, per_minute: 30, per_hour: 120, group: "other"}
     }
   ]
 

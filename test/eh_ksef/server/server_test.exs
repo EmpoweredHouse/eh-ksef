@@ -103,8 +103,8 @@ defmodule EhKsef.ServerTest do
 
       body =
         Jason.encode!(%{
-          "subjectType" => "Subject2",
-          "dateRange" => %{"dateType" => "PermanentStorage", "from" => "2026-08-01T00:00:00Z"}
+          "subject_type" => "subject2",
+          "date_range" => %{"date_type" => "permanent_storage", "from" => "2026-08-01T00:00:00Z"}
         })
 
       conn =
@@ -114,11 +114,8 @@ defmodule EhKsef.ServerTest do
         |> call(opts)
 
       assert conn.status == 200
-
-      assert %{"invoices" => [invoice], "hasMore" => false, "truncated" => false} =
-               Jason.decode!(conn.resp_body)
-
-      assert invoice["ksefNumber"] == "5265877635-20260901-01ABCDEF1234-7A"
+      assert %{"invoices" => [invoice], "has_more" => false} = Jason.decode!(conn.resp_body)
+      assert invoice["ksef_number"] == "5265877635-20260901-01ABCDEF1234-7A"
     end
 
     test "falls back to the default paging when the value is not a number", %{opts: opts} do
@@ -132,10 +129,10 @@ defmodule EhKsef.ServerTest do
 
       body =
         Jason.encode!(%{
-          "subjectType" => "Subject2",
-          "dateRange" => %{"dateType" => "PermanentStorage", "from" => "2026-08-01T00:00:00Z"},
-          "pageSize" => "abc",
-          "pageOffset" => "12x"
+          "subject_type" => "subject2",
+          "date_range" => %{"date_type" => "permanent_storage", "from" => "2026-08-01T00:00:00Z"},
+          "page_size" => "abc",
+          "page_offset" => "12x"
         })
 
       conn =
@@ -156,10 +153,10 @@ defmodule EhKsef.ServerTest do
 
       body =
         Jason.encode!(%{
-          "subjectType" => "Subject2",
-          "dateRange" => %{"dateType" => "PermanentStorage", "from" => "2026-08-01T00:00:00Z"},
-          "pageSize" => "25",
-          "pageOffset" => "2"
+          "subject_type" => "subject2",
+          "date_range" => %{"date_type" => "permanent_storage", "from" => "2026-08-01T00:00:00Z"},
+          "page_size" => "25",
+          "page_offset" => "2"
         })
 
       conn =
@@ -174,7 +171,7 @@ defmodule EhKsef.ServerTest do
     test "returns a 400 for filters KSeF would reject", %{opts: opts} do
       # Caught locally, so a mistyped filter never costs a request.
       conn =
-        conn(:post, "/v1/invoices/query", Jason.encode!(%{"subjectType" => "Everyone"}))
+        conn(:post, "/v1/invoices/query", Jason.encode!(%{"subject_type" => "Everyone"}))
         |> Conn.put_req_header("content-type", "application/json")
         |> authorized()
         |> call(opts)
@@ -213,8 +210,8 @@ defmodule EhKsef.ServerTest do
 
       body =
         Jason.encode!(%{
-          "subjectType" => "Subject1",
-          "dateRange" => %{"from" => "2026-08-01T00:00:00Z"}
+          "subject_type" => "subject1",
+          "date_range" => %{"from" => "2026-08-01T00:00:00Z"}
         })
 
       conn =
@@ -225,7 +222,7 @@ defmodule EhKsef.ServerTest do
 
       assert conn.status == 200
 
-      assert %{"referenceNumber" => "20260901-EX-ABC", "encryption" => encryption} =
+      assert %{"reference_number" => "20260901-EX-ABC", "encryption" => encryption} =
                Jason.decode!(conn.resp_body)
 
       # Without the key the package is undecryptable, so returning it is the point.
@@ -271,8 +268,8 @@ defmodule EhKsef.ServerTest do
       assert conn.status == 200
 
       assert %{
-               "sessionReferenceNumber" => "20260901-SE-ABC",
-               "invoiceReferenceNumber" => "20260901-EI-ABC",
+               "session_reference_number" => "20260901-SE-ABC",
+               "invoice_reference_number" => "20260901-EI-ABC",
                "status" => "pending"
              } = Jason.decode!(conn.resp_body)
     end
@@ -288,6 +285,110 @@ defmodule EhKsef.ServerTest do
       assert Jason.decode!(conn.resp_body)["detail"] =~ "invoice XML"
     end
   end
+
+  describe "field naming" do
+    # The service's own contract is snake_case, in both directions. Two things
+    # used to break that: a hand-written camelCase key, and a struct dumped
+    # straight to JSON, which carries the `?` of a predicate field.
+    test "every response key is snake_case, with no trailing `?`", %{opts: opts} do
+      stub_with(fn upstream ->
+        case upstream.request_path do
+          "/v2/invoices/query/metadata" ->
+            Req.Test.json(upstream, %{
+              "invoices" => [
+                %{
+                  "ksefNumber" => "5265877635-20260901-01ABCDEF1234-7A",
+                  "isSelfInvoicing" => true,
+                  "hasAttachment" => false,
+                  "seller" => %{"nip" => "5265877635", "name" => "Acme"}
+                }
+              ],
+              "hasMore" => false,
+              "isTruncated" => false
+            })
+
+          "/v2/certificates/limits" ->
+            Req.Test.json(upstream, %{
+              "canRequest" => true,
+              "enrollment" => %{"remaining" => 1, "limit" => 2},
+              "certificate" => %{"remaining" => 3, "limit" => 4}
+            })
+
+          "/v2/invoices/exports/20260901-EX-ABC" ->
+            Req.Test.json(upstream, %{
+              "status" => %{"code" => 200},
+              "package" => %{"invoiceCount" => 1, "isTruncated" => true, "parts" => []}
+            })
+        end
+      end)
+
+      query =
+        Jason.encode!(%{
+          "subject_type" => "subject2",
+          "date_range" => %{"from" => "2026-08-01T00:00:00Z"}
+        })
+
+      bodies = [
+        conn(:post, "/v1/invoices/query", query)
+        |> Conn.put_req_header("content-type", "application/json")
+        |> authorized()
+        |> call(opts),
+        conn(:get, "/v1/certificates/limits") |> authorized() |> call(opts),
+        conn(:get, "/v1/invoices/exports/20260901-EX-ABC") |> authorized() |> call(opts),
+        conn(:get, "/v1/nope") |> authorized() |> call(opts)
+      ]
+
+      for conn <- bodies do
+        body = Jason.decode!(conn.resp_body)
+        assert_snake_case(body, conn.request_path)
+      end
+    end
+
+    test "a date, a timestamp and a decimal are values, not structs to flatten" do
+      # `Map.from_struct/1` on a `Decimal` produces `%{sign: 1, coef: 1, exp: 0}`,
+      # which is a silently wrong amount rather than a failure.
+      payload = %{
+        issue_date: ~D[2026-09-01],
+        acquisition_date: ~U[2026-09-01 10:00:00Z],
+        net_amount: Decimal.new("1234.56")
+      }
+
+      assert %{
+               "issue_date" => "2026-09-01",
+               "acquisition_date" => "2026-09-01T10:00:00Z",
+               "net_amount" => "1234.56"
+             } = payload |> EhKsef.Server.JSON.normalize() |> Jason.encode!() |> Jason.decode!()
+    end
+
+    test "the predicate fields survive the renaming", %{opts: opts} do
+      stub_json(%{
+        "canRequest" => false,
+        "enrollment" => %{"remaining" => 0, "limit" => 2},
+        "certificate" => %{"remaining" => 3, "limit" => 4}
+      })
+
+      conn = conn(:get, "/v1/certificates/limits") |> authorized() |> call(opts)
+
+      assert %{"can_request" => false, "enrollment" => %{"remaining" => 0}} =
+               Jason.decode!(conn.resp_body)
+    end
+  end
+
+  @spec assert_snake_case(term(), String.t()) :: :ok
+  defp assert_snake_case(%{} = map, path) do
+    for {key, value} <- map do
+      assert key =~ ~r/^[a-z][a-z0-9_]*$/, "#{path} returned #{inspect(key)}"
+      assert_snake_case(value, path)
+    end
+
+    :ok
+  end
+
+  defp assert_snake_case(list, path) when is_list(list) do
+    Enum.each(list, &assert_snake_case(&1, path))
+  end
+
+  defp assert_snake_case(_value, _path), do: :ok
 
   describe "API reference" do
     setup do
@@ -330,88 +431,6 @@ defmodule EhKsef.ServerTest do
     end
   end
 
-  describe "response casing" do
-    # The library models KSeF in Elixir's idiom; `Map.from_struct/1` used to leak that
-    # into the body, so one API served both `hasMore` and `can_request?`. Every response
-    # now goes through `EhKsef.Server.View`, and this is what holds it there.
-    defp assert_camel_case(%{} = map) do
-      for {key, value} <- map do
-        refute String.contains?(key, "_"), "#{key} is not camelCase"
-        refute String.ends_with?(key, "?"), "#{key} still carries a question mark"
-        assert_camel_case(value)
-      end
-    end
-
-    defp assert_camel_case(list) when is_list(list), do: Enum.each(list, &assert_camel_case/1)
-    defp assert_camel_case(_scalar), do: :ok
-
-    test "every key the session route emits is camelCase", %{opts: opts} do
-      conn = conn(:get, "/v1/status") |> authorized() |> call(opts)
-
-      assert conn.status == 200
-      body = Jason.decode!(conn.resp_body)
-      assert_camel_case(body)
-      assert %{"accessTokenValidUntil" => _at, "context" => %{"type" => "nip"}} = body
-    end
-
-    test "every key the certificate limits route emits is camelCase", %{opts: opts} do
-      stub_with(fn upstream ->
-        assert upstream.request_path == "/v2/certificates/limits"
-
-        Req.Test.json(upstream, %{
-          "canRequest" => true,
-          "enrollment" => %{"remaining" => 8, "limit" => 10},
-          "certificate" => %{"remaining" => 2, "limit" => 3}
-        })
-      end)
-
-      conn = conn(:get, "/v1/certificates/limits") |> authorized() |> call(opts)
-
-      assert conn.status == 200
-      body = Jason.decode!(conn.resp_body)
-      assert_camel_case(body)
-      assert %{"canRequest" => true, "enrollment" => %{"remaining" => 8}} = body
-    end
-
-    test "nested invoice metadata is camelCase, and amounts keep their precision",
-         %{opts: opts} do
-      stub_with(fn upstream ->
-        Req.Test.json(upstream, %{
-          "invoices" => [
-            %{
-              "ksefNumber" => "5265877635-20260901-01ABCDEF1234-7A",
-              "isSelfInvoicing" => true,
-              "netAmount" => 1234.56
-            }
-          ],
-          "hasMore" => false,
-          "isTruncated" => false
-        })
-      end)
-
-      body =
-        Jason.encode!(%{
-          "subjectType" => "Subject2",
-          "dateRange" => %{"dateType" => "PermanentStorage", "from" => "2026-08-01T00:00:00Z"}
-        })
-
-      conn =
-        conn(:post, "/v1/invoices/query", body)
-        |> Conn.put_req_header("content-type", "application/json")
-        |> authorized()
-        |> call(opts)
-
-      assert conn.status == 200
-      decoded = Jason.decode!(conn.resp_body)
-      assert_camel_case(decoded)
-
-      assert %{"invoices" => [invoice]} = decoded
-      assert invoice["selfInvoicing"] == true
-      # A Decimal, so money is a JSON string rather than a float that rounds.
-      assert invoice["netAmount"] == "1234.56"
-    end
-  end
-
   describe "OpenAPI description" do
     test "is served unauthenticated and describes this service", %{opts: opts} do
       conn = call(conn(:get, "/openapi.json"), opts)
@@ -423,8 +442,9 @@ defmodule EhKsef.ServerTest do
     end
 
     test "carries the schemas a client generator needs", %{opts: opts} do
-      # Without these the document is a list of paths and a generator emits methods
-      # that take and return nothing.
+      # Without these the document is a list of paths, and a generator emits methods
+      # that take and return nothing. The route-versus-document drift check lives in
+      # `EhKsef.Server.OpenAPITest`, which compares both directions.
       conn = call(conn(:get, "/openapi.json"), opts)
       spec = Jason.decode!(conn.resp_body)
 
@@ -443,16 +463,16 @@ defmodule EhKsef.ServerTest do
   end
 
   describe "Params.query_filters/1" do
-    test "accepts KSeF's own camelCase shape" do
+    test "takes the service's own snake_case shape" do
       assert {:ok, filters} =
                Params.query_filters(%{
-                 "subjectType" => "Subject1",
-                 "dateRange" => %{
-                   "dateType" => "Issue",
+                 "subject_type" => "subject1",
+                 "date_range" => %{
+                   "date_type" => "issue",
                    "from" => "2026-08-01T00:00:00Z",
                    "to" => "2026-08-31T00:00:00Z"
                  },
-                 "sellerNip" => "5265877635"
+                 "seller_nip" => "5265877635"
                })
 
       assert filters.options[:subject_type] == :subject1
@@ -460,11 +480,24 @@ defmodule EhKsef.ServerTest do
       assert filters.options[:seller_nip] == "5265877635"
     end
 
-    test "defaults dateType to permanent storage" do
+    test "still takes enum values in KSeF's spelling" do
+      # A client that copied the value out of the Ministry's documentation is not
+      # making a mistake; only the field names are ours.
       assert {:ok, filters} =
                Params.query_filters(%{
-                 "subjectType" => "Subject1",
-                 "dateRange" => %{"from" => "2026-08-01T00:00:00Z"}
+                 "subject_type" => "Subject1",
+                 "date_range" => %{"date_type" => "Issue", "from" => "2026-08-01T00:00:00Z"}
+               })
+
+      assert filters.options[:subject_type] == :subject1
+      assert filters.options[:date_type] == :issue
+    end
+
+    test "defaults date_type to permanent storage" do
+      assert {:ok, filters} =
+               Params.query_filters(%{
+                 "subject_type" => "subject1",
+                 "date_range" => %{"from" => "2026-08-01T00:00:00Z"}
                })
 
       assert filters.options[:date_type] == :permanent_storage
@@ -472,17 +505,17 @@ defmodule EhKsef.ServerTest do
 
     test "names what is wrong" do
       assert {:error, %EhKsef.Error{message: message}} = Params.query_filters(%{})
-      assert message =~ "subjectType"
+      assert message =~ "subject_type"
 
       assert {:error, %EhKsef.Error{message: message}} =
-               Params.query_filters(%{"subjectType" => "Subject1"})
+               Params.query_filters(%{"subject_type" => "subject1"})
 
-      assert message =~ "dateRange.from"
+      assert message =~ "date_range.from"
 
       assert {:error, %EhKsef.Error{message: message}} =
                Params.query_filters(%{
-                 "subjectType" => "Subject1",
-                 "dateRange" => %{"from" => "yesterday"}
+                 "subject_type" => "subject1",
+                 "date_range" => %{"from" => "yesterday"}
                })
 
       assert message =~ "ISO 8601"

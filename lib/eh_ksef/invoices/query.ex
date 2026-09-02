@@ -13,10 +13,16 @@ defmodule EhKsef.Invoices.Query do
 
   | Value | Returns invoices where you are |
   | --- | --- |
-  | `:subject1` | the seller — your outgoing invoices |
-  | `:subject2` | the buyer — your incoming invoices |
+  | `:seller`, or `:subject1` | the seller — your outgoing invoices |
+  | `:buyer`, or `:subject2` | the buyer — your incoming invoices |
   | `:subject3` | a third party named on the invoice |
   | `:subject_authorized` | an entity authorized to see it |
+
+  `:subject1` and `:subject2` are KSeF's own names and say nothing to a reader;
+  `:seller` and `:buyer` mean the same thing and are the better choice in code that
+  someone else will have to understand. The numbered forms remain valid, and there is
+  no alias for `:subject3` or `:subject_authorized`, whose meanings are not a simple
+  pair.
 
   **`:date_from`** anchors the search, together with `:date_type`:
 
@@ -37,16 +43,18 @@ defmodule EhKsef.Invoices.Query do
   ## Range width
 
   KSeF rejects a range wider than roughly three months
-  (`EhKsef.Limits.max_date_range_days/0`). `stream_metadata/3` chunks longer spans for
-  you; a direct `query_metadata/3` call must respect it.
+  (`EhKsef.Limits.max_date_range_days/0`). `stream_metadata/4` chunks longer spans for
+  you; `query_metadata/4` rejects one locally rather than letting KSeF answer with an
+  opaque code 21405. The width is not checked here, in `new/1`, because a wide range
+  is exactly what `stream_metadata/4` is given.
 
   ## Example
 
       filters =
         EhKsef.Invoices.Query.new(
-          subject_type: :subject2,
-          date_from: ~U[2026-08-01 00:00:00Z],
-          date_to: ~U[2026-08-31 23:59:59Z],
+          subject_type: :buyer,
+          date_from: ~D[2026-08-01],
+          date_to: ~D[2026-08-31],
           date_type: :permanent_storage,
           currency_codes: ["PLN", "EUR"]
         )
@@ -96,16 +104,22 @@ defmodule EhKsef.Invoices.Query do
       type: {:in, [:subject1, :subject2, :subject3, :subject_authorized]},
       required: true,
       doc:
-        "How the authenticated context relates to the invoices. `:subject1` is sales, `:subject2` is purchases."
+        "How the authenticated context relates to the invoices. `:seller` and `:buyer` are " <>
+          "accepted as clearer names for `:subject1` (your sales) and `:subject2` " <>
+          "(your purchases)."
     ],
     date_from: [
       type: {:struct, DateTime},
       required: true,
-      doc: "Start of the range, inclusive."
+      doc:
+        "Start of the range, inclusive. A `Date` is accepted and taken as the start of that " <>
+          "day, UTC."
     ],
     date_to: [
       type: {:struct, DateTime},
-      doc: "End of the range. Omit for an open-ended search up to now."
+      doc:
+        "End of the range. A `Date` is accepted and taken as the *end* of that day, so a " <>
+          "single-day range includes the whole day. Omit for an open-ended search up to now."
     ],
     date_type: [
       type: {:in, [:issue, :invoicing, :permanent_storage]},
@@ -194,11 +208,37 @@ defmodule EhKsef.Invoices.Query do
   """
   @spec new_safe(keyword()) :: {:ok, t()} | {:error, Exception.t()}
   def new_safe(opts) when is_list(opts) do
-    with {:ok, validated} <- NimbleOptions.validate(opts, @schema),
+    with {:ok, validated} <- opts |> normalize() |> NimbleOptions.validate(@schema),
          :ok <- check_range(validated) do
       {:ok, %__MODULE__{options: validated}}
     end
   end
+
+  # Accepts the names a reader understands and the shapes a caller naturally has,
+  # then hands NimbleOptions one canonical form so every later step — validation,
+  # range checking, `to_params/1` — sees exactly one.
+  @spec normalize(keyword()) :: keyword()
+  defp normalize(opts) do
+    opts
+    |> Keyword.replace_lazy(:subject_type, &subject_alias/1)
+    |> Keyword.replace_lazy(:date_from, &start_of_day/1)
+    |> Keyword.replace_lazy(:date_to, &end_of_day/1)
+  end
+
+  @spec subject_alias(term()) :: term()
+  defp subject_alias(:seller), do: :subject1
+  defp subject_alias(:buyer), do: :subject2
+  defp subject_alias(other), do: other
+
+  @spec start_of_day(term()) :: term()
+  defp start_of_day(%Date{} = date), do: DateTime.new!(date, ~T[00:00:00], "Etc/UTC")
+  defp start_of_day(other), do: other
+
+  # A `Date` as the end of a range means "including that day". Taking midnight
+  # would silently exclude every invoice dated that day.
+  @spec end_of_day(term()) :: term()
+  defp end_of_day(%Date{} = date), do: DateTime.new!(date, ~T[23:59:59.999999], "Etc/UTC")
+  defp end_of_day(other), do: other
 
   # A range that runs backwards matches nothing, so catching it here saves a
   # request and a Polish error message from KSeF.

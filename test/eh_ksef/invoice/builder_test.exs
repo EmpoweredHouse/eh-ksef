@@ -323,4 +323,150 @@ defmodule EhKsef.Invoice.BuilderTest do
       assert_raise EhKsef.Error, fn -> Builder.build!([]) end
     end
   end
+
+  describe "validate/2" do
+    @mini_schema "test/support/fixtures/mini_fa.xsd"
+    @namespace ~s( xmlns="http://crd.gov.pl/wzor/2025/06/25/13775/")
+
+    defp document(fa) do
+      "<Faktura#{@namespace}><Naglowek><WariantFormularza>3</WariantFormularza>" <>
+        "</Naglowek><Fa>#{fa}</Fa></Faktura>"
+    end
+
+    # A throwaway file standing in for a schema that will not compile.
+    defp write_temp(contents) do
+      path =
+        Path.join(System.tmp_dir!(), "eh_ksef-#{System.unique_integer([:positive])}.xsd")
+
+      File.write!(path, contents)
+      on_exit(fn -> File.rm(path) end)
+
+      path
+    end
+
+    test "accepts a document the schema allows" do
+      xml = document("<P_1>2026-09-01</P_1><P_2>FV/1</P_2>")
+
+      assert :ok = Builder.validate(xml, schema: @mini_schema)
+    end
+
+    test "says where a mandatory element is missing, not just that one is" do
+      xml = document("<P_1>2026-09-01</P_1>")
+
+      assert {:error, error} = Builder.validate(xml, schema: @mini_schema)
+      assert error.kind == :validation
+      assert error.message =~ "Faktura/Fa/P_2: missing mandatory element"
+    end
+
+    # The failure the builder's own comments keep warning about: FA's content
+    # models are xs:sequence, so out-of-order elements are rejected by KSeF as
+    # status 450 minutes after it accepted the document. Locally it is immediate.
+    test "rejects elements in the wrong order" do
+      xml = document("<P_2>FV/1</P_2><P_1>2026-09-01</P_1>")
+
+      assert {:error, error} = Builder.validate(xml, schema: @mini_schema)
+      assert error.message =~ "Faktura/Fa/P_1"
+    end
+
+    test "reports an element the schema does not declare" do
+      xml = document("<P_1>2026-09-01</P_1><P_2>FV/1</P_2><Nowe>x</Nowe>")
+
+      assert {:error, error} = Builder.validate(xml, schema: @mini_schema)
+      assert error.message =~ "Faktura/Fa/Nowe: unexpected element"
+    end
+
+    test "every complaint follows the same path-first format" do
+      xml = "<Faktura#{@namespace}><Fa><P_1>2026-09-01</P_1></Fa></Faktura>"
+
+      assert {:error, error} = Builder.validate(xml, schema: @mini_schema)
+      assert error.details != []
+
+      for %{description: description} <- error.details do
+        assert description =~ ~r{^[A-Za-z_0-9/\[\]]+: [a-z]}
+      end
+    end
+
+    # xmerl reports type failures without a location. That is worth a test of its
+    # own: the format degrades to the problem alone rather than to an invented
+    # path or a crash.
+    test "reports a type failure without inventing a location for it" do
+      xml = document("<P_1>wczoraj</P_1><P_2>FV/1</P_2>")
+
+      assert {:error, error} = Builder.validate(xml, schema: @mini_schema)
+      assert error.message =~ ~s(invalid date: "wczoraj")
+    end
+
+    test "a missing schema is unsupported, not a pass" do
+      xml = document("<P_1>2026-09-01</P_1><P_2>FV/1</P_2>")
+
+      assert {:error, error} = Builder.validate(xml)
+      assert error.kind == :unsupported
+      assert error.message =~ "no FA schema"
+    end
+
+    test "a schema path that does not exist names the path" do
+      xml = document("<P_1>2026-09-01</P_1><P_2>FV/1</P_2>")
+
+      assert {:error, error} = Builder.validate(xml, schema: "test/support/fixtures/nope.xsd")
+      assert error.kind == :unsupported
+      assert error.message =~ "nope.xsd"
+    end
+
+    test "rejects malformed XML as a validation error rather than exiting" do
+      assert {:error, error} = Builder.validate("<Faktura", schema: @mini_schema)
+      assert error.kind == :validation
+      assert error.message =~ "not well-formed"
+    end
+
+    # `:xmerl_xsd.process_schema/1` does not confine itself to `{:error, _}` — it
+    # exits. Both shapes below escaped as process exits, breaking validate/2's
+    # contract, and both are ordinary misconfigurations: the wrong path in
+    # `:fa_schema`, a truncated download of the 450 KB government file, or an HTTP
+    # error page saved as `.xsd`.
+    test "a file that is well-formed XML but not a schema is an error, not an exit" do
+      path = write_temp("<hello>not a schema</hello>")
+
+      assert {:error, error} = Builder.validate("<Faktura/>", schema: path)
+      assert error.kind == :unsupported
+      assert error.message =~ "could not be compiled"
+      assert error.message =~ Path.basename(path)
+    end
+
+    # OTP's scanner reports this one to the log itself, and `:xmerl_xsd` rejects
+    # `quiet: true` as an unknown option, so the report cannot be turned off —
+    # only kept out of the suite's output.
+    @tag :capture_log
+    test "a file that is not XML at all is an error, not an exit" do
+      path = write_temp("this is not xml{{{")
+
+      assert {:error, error} = Builder.validate("<Faktura/>", schema: path)
+      assert error.kind == :unsupported
+      assert error.message =~ "could not be compiled"
+    end
+
+    test "a schema that fails to compile does not leave the caller unable to retry" do
+      bad = write_temp("<hello>not a schema</hello>")
+      xml = document("<P_1>2026-09-01</P_1><P_2>FV/1</P_2>")
+
+      assert {:error, %{kind: :unsupported}} = Builder.validate(xml, schema: bad)
+
+      # The failed compile must not poison the process it happened in.
+      assert :ok = Builder.validate(xml, schema: @mini_schema)
+    end
+
+    # A compiled `:xmerl_xsd` schema lives in an ETS table owned by whoever
+    # compiled it, so caching one across processes turns valid documents into
+    # invalid ones — silently, as a wrong answer rather than an error. This is the
+    # regression test for the day someone adds that cache back.
+    test "validates correctly from separate processes" do
+      xml = document("<P_1>2026-09-01</P_1><P_2>FV/1</P_2>")
+
+      results =
+        [xml, xml, xml]
+        |> Task.async_stream(&Builder.validate(&1, schema: @mini_schema))
+        |> Enum.map(fn {:ok, result} -> result end)
+
+      assert results == [:ok, :ok, :ok]
+    end
+  end
 end

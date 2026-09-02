@@ -300,4 +300,42 @@ defmodule EhKsef.Session.ServerTest do
       assert message =~ "no session server"
     end
   end
+
+  describe "fetch/2" do
+    test "returns the config the session was authenticated against, with the session", ctx do
+      counter = :counters.new(2, [])
+      stub_auth(3600, counter)
+
+      {:ok, _pid} = Server.start(key: ctx.key, config: ctx.config, credential: ctx.credential)
+
+      assert {:ok, config, session} = Server.fetch(ctx.key)
+
+      # The pair is the point: taking the session from here and the config from
+      # somewhere else is a mismatch nothing in the library would catch.
+      assert config == ctx.config
+      assert session.access_token == "access-1"
+    end
+
+    test "refreshes a stale token just as session/2 does", ctx do
+      counter = :counters.new(2, [])
+      # Expires in 30s against the default 120s margin, so this call must refresh.
+      stub_auth(30, counter)
+
+      {:ok, _pid} = Server.start(key: ctx.key, config: ctx.config, credential: ctx.credential)
+
+      assert {:ok, config, session} = Server.fetch(ctx.key)
+
+      assert session.access_token =~ "refreshed-"
+      assert :counters.get(counter, 2) == 1, "should have refreshed once"
+      # The config is still the server's, unaffected by the refresh.
+      assert config == ctx.config
+    end
+
+    test "reports that nothing is running", ctx do
+      assert {:error, %EhKsef.Error{kind: :validation, message: message}} =
+               Server.fetch(ctx.key)
+
+      assert message =~ "no session server"
+    end
+  end
 end
