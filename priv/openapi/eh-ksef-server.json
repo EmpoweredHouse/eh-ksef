@@ -1181,7 +1181,7 @@
     },
     "/v1/certificates/limits": {
       "get": {
-        "description": "How many certificate requests and certificates remain. Check `canRequest` rather than comparing the numbers yourself — other conditions feed into it.",
+        "description": "How many certificate requests and certificates remain. Check `can_request` rather than comparing the numbers yourself — other conditions feed into it.",
         "operationId": "certificateLimits",
         "responses": {
           "200": {
@@ -1436,7 +1436,7 @@
     },
     "/v1/invoices/query": {
       "post": {
-        "description": "Field names are this service's own, in snake_case. Enum values are accepted in KSeF's spelling too. Paging is read from the same body.\n\nFor incremental sync use `dateType: \"PermanentStorage\"` and resume from `permanent_storage_hwm_date`: it is the only date that moves monotonically forward, so a sync keyed on the others silently misses invoices that arrive late.",
+        "description": "Field names are this service's own, in snake_case. Enum values are accepted in KSeF's spelling too. Paging is read from the same body.\n\nFor incremental sync use `date_type: \"permanent_storage\"` and resume from `permanent_storage_hwm_date`: it is the only date that moves monotonically forward, so a sync keyed on the others silently misses invoices that arrive late.",
         "operationId": "queryInvoices",
         "requestBody": {
           "content": {

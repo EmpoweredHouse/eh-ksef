@@ -13,10 +13,20 @@ defmodule EhKsef.Limits do
     * [`limity/limity-api.md`](https://github.com/CIRFMF/ksef-api/blob/main/limity/limity-api.md)
     * [`pobieranie-faktur/`](https://github.com/CIRFMF/ksef-api/tree/main/pobieranie-faktur)
 
-  These are the documented, static limits. KSeF also reports the live, per-context
-  values through `GET /limits/context` and `GET /rate-limits`, which this library
-  does not yet wrap — see the roadmap in the README.
+  ## Two kinds of limit live here
+
+  The constants below take no arguments: they are what the Ministry publishes, and
+  they are true for everyone until the documentation changes.
+
+  `context/2`, `subject/2` and `api_rates/2` take a config and a session, and ask
+  KSeF what is *actually* in force for the authenticated context. Those can differ
+  from the published figures and can change without notice, so prefer them wherever
+  a decision depends on the real number rather than on the documented one.
   """
+
+  alias EhKsef.HTTP.{Request, Response}
+  alias EhKsef.Limits.{ApiRates, Context, Subject}
+  alias EhKsef.Session
 
   # --- Authentication -------------------------------------------------------
 
@@ -351,4 +361,108 @@ defmodule EhKsef.Limits do
   """
   @spec max_concurrent_exports() :: pos_integer()
   def max_concurrent_exports, do: @max_concurrent_exports
+
+  # --- Limits KSeF reports for the authenticated context --------------------
+
+  @doc """
+  Returns the sending caps in force for the authenticated context.
+
+  Calls `GET /limits/context`
+  ([docs](https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Limity-i-ograniczenia/paths/~1limits~1context/get)).
+  Needs a session and no particular permission.
+
+  These are the caps a sending session is judged against — invoice count and invoice
+  size. Reading them before building a batch turns a rejected upload into a local
+  decision. See `EhKsef.Limits.Context`.
+
+  The numbers are per context, so a bureau working in a client's NIP reads that
+  client's caps, not its own.
+
+  ## Examples
+
+      {:ok, limits} = EhKsef.Limits.context(config, session)
+
+      if length(invoices) > limits.batch_session.max_invoices do
+        raise "split the batch"
+      end
+  """
+  @spec context(EhKsef.Config.t(), Session.t()) ::
+          {:ok, Context.t()} | {:error, EhKsef.Error.t()}
+  def context(%EhKsef.Config{} = config, %Session{} = session) do
+    "/limits/context"
+    |> Request.get(access_token: session.access_token)
+    |> EhKsef.HTTP.request(config)
+    |> decode_with(&Context.from_api/1)
+  end
+
+  @doc """
+  Returns the certificate ceilings configured for the authenticated subject.
+
+  Calls `GET /limits/subject`
+  ([docs](https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Limity-i-ograniczenia/paths/~1limits~1subject/get)).
+  Needs a session and no particular permission.
+
+  **Before enrolling, `EhKsef.Certificates.limits/2` is usually the better call.** It
+  reports what is left of these ceilings and KSeF's own verdict on whether another
+  request would be accepted; this one reports the ceilings themselves. Both fields
+  may be `nil` — see `EhKsef.Limits.Subject`.
+
+  ## Examples
+
+      {:ok, limits} = EhKsef.Limits.subject(config, session)
+      limits.max_certificates
+  """
+  @spec subject(EhKsef.Config.t(), Session.t()) ::
+          {:ok, Subject.t()} | {:error, EhKsef.Error.t()}
+  def subject(%EhKsef.Config{} = config, %Session{} = session) do
+    "/limits/subject"
+    |> Request.get(access_token: session.access_token)
+    |> EhKsef.HTTP.request(config)
+    |> decode_with(&Subject.from_api/1)
+  end
+
+  @doc """
+  Returns the API request rates currently in force, by category.
+
+  Calls `GET /rate-limits`
+  ([docs](https://api.ksef.mf.gov.pl/docs/v2/index.html#tag/Limity-i-ograniczenia/paths/~1rate-limits/get)).
+  Needs a session and no particular permission.
+
+  KSeF meters twelve categories separately, and `EhKsef.OpenAPI` records which one
+  each endpoint belongs to. Reacting to a 429 is automatic and needs none of this;
+  these numbers are for *staying under* the limit, which is the only thing that helps
+  on the endpoints this library will not retry. See `EhKsef.Limits.ApiRates`.
+
+  ## Examples
+
+      {:ok, rates} = EhKsef.Limits.api_rates(config, session)
+      {:ok, download} = EhKsef.Limits.ApiRates.fetch(rates, :invoice_download)
+      download.per_second
+  """
+  @spec api_rates(EhKsef.Config.t(), Session.t()) ::
+          {:ok, ApiRates.t()} | {:error, EhKsef.Error.t()}
+  def api_rates(%EhKsef.Config{} = config, %Session{} = session) do
+    "/rate-limits"
+    |> Request.get(access_token: session.access_token)
+    |> EhKsef.HTTP.request(config)
+    |> decode_with(&ApiRates.from_api/1)
+  end
+
+  @spec decode_with({:ok, Response.t()} | {:error, EhKsef.Error.t()}, (map() -> term())) :: term()
+  defp decode_with({:ok, %Response{} = response}, decoder) do
+    with {:ok, body} <- ensure_success(response), do: decoder.(body)
+  end
+
+  defp decode_with({:error, _reason} = error, _decoder), do: error
+
+  @spec ensure_success(Response.t()) :: {:ok, map()} | {:error, EhKsef.Error.t()}
+  defp ensure_success(%Response{status: status, body: body})
+       when status in 200..299 and is_map(body),
+       do: {:ok, body}
+
+  defp ensure_success(%Response{status: status, body: body}) when status in 200..299,
+    do: {:error, EhKsef.Error.new(:api, "expected a JSON object, got #{inspect(body, limit: 5)}")}
+
+  defp ensure_success(%Response{} = response),
+    do: {:error, EhKsef.Error.from_response(response.status, response.body, response.headers)}
 end

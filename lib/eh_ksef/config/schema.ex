@@ -66,7 +66,7 @@ defmodule EhKsef.Config.Schema do
       default: EhKsef.RateLimiter.None,
       doc:
         "Module implementing the `EhKsef.RateLimiter` behaviour. The default does not throttle; " <>
-          "use `EhKsef.RateLimiter.TokenBucket` to stay under KSeF's published limits."
+          "supply your own to stay under KSeF's published limits."
     ],
     receive_timeout: [
       type: :timeout,

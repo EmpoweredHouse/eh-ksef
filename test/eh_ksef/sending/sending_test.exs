@@ -166,6 +166,7 @@ defmodule EhKsef.SendingTest do
       assert submitted.ksef_number == nil
       assert InvoiceStatus.pending?(submitted)
       refute InvoiceStatus.accepted?(submitted)
+      refute InvoiceStatus.rejected?(submitted)
     end
   end
 
@@ -886,5 +887,18 @@ defmodule EhKsef.SendingTest do
       "url" => "https://storage.example/part/#{ordinal}",
       "headers" => %{"x-ms-blob-type" => "BlockBlob"}
     }
+  end
+
+  describe "InvoiceStatus predicates on a status code KSeF did not send as an integer" do
+    test "all three answer rather than raising" do
+      # `from_api/1` takes `status["code"]` as it arrives. When it is not an integer,
+      # `accepted?/1` and `rejected?/1` have always answered `false`; `pending?/1` used
+      # to have no clause for it and raised `FunctionClauseError` instead.
+      status = %InvoiceStatus{reference_number: "r", status_code: "150"}
+
+      refute InvoiceStatus.pending?(status)
+      refute InvoiceStatus.accepted?(status)
+      refute InvoiceStatus.rejected?(status)
+    end
   end
 end

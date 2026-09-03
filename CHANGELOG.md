@@ -76,6 +76,16 @@ All notable changes to this project are documented here. The format follows
   because a token cannot carry `:vat_ue_manage`. `EhKsef.Permissions.Page` names its
   field `:items` rather than `:permissions`, since the same page shape arrives under
   three different keys across the family.
+- `EhKsef.Limits` gained the three endpoints that report what is *actually* in force
+  for a context, alongside the constants it already documented: `context/2` (sending
+  caps), `subject/2` (certificate ceilings) and `api_rates/2` (request rates in twelve
+  metered categories). `EhKsef.Limits.ApiRates` decodes all twelve into named fields
+  and collects the *names* of any category KSeF adds into `:unrecognized` — names, not
+  values, so a category this version does not understand is visible without an unknown
+  wire shape becoming part of the contract. `EhKsef.Limits.SessionLimits` passes the
+  MB figures through unconverted, because the specification does not say whether it
+  means 10⁶ or 2²⁰ bytes. Note that `GET /rate-limits` covers none of the `/auth/*`
+  endpoints, which are metered separately — see `EhKsef.Limits.ApiRates`.
 - `EhKsef.Certificates` — the full KSeF certificate lifecycle: limits, enrolment
   data, CSR generation, enrolment, status polling, retrieval and revocation.
 - `EhKsef.Certificates.CSR` — PKCS#10 requests carrying attribute OIDs OTP's ASN.1
@@ -154,10 +164,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Coverage
 
-41 of the 59 endpoints in KSeF API v2. Authentication, certificates, KSeF tokens,
-fetching and sending are complete. Permissions are covered for reading and revoking;
-granting, entity roles, subunits and EU entities are not yet wrapped, nor are Peppol
-and rate limits.
+44 of the 59 endpoints in KSeF API v2. Authentication, certificates, KSeF tokens,
+fetching, sending and the effective-limit reads are complete. Permissions are covered
+for three of the eight grant queries plus revoking a common grant; granting, entity
+roles, subunits, EU entities and revoking an authorization are not yet wrapped, nor is
+Peppol.
 
 ### Changed
 

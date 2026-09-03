@@ -68,6 +68,7 @@ config = EhKsef.new(environment: :test)
 | `EhKsef.Sending` | Sending invoices, and retrieving UPO |
 | `EhKsef.Permissions` | Reading and revoking permissions |
 | `EhKsef.Tokens` | KSeF token lifecycle |
+| `EhKsef.Limits` | KSeF's published limits, and the ones in force for your context |
 | `EhKsef.Invoice.Parser` / `EhKsef.Invoice.Builder` | FA(2)/FA(3) XML in and out |
 | `EhKsef.Error` | One normalized error type for every failure |
 
@@ -452,14 +453,23 @@ likely to reach for:
 EhKsef.Config.new(
   environment: :prod,
   receive_timeout: 30_000,
-  max_retries: 2,
-  rate_limiter: EhKsef.RateLimiter.TokenBucket
+  max_retries: 2
 )
 ```
 
+**Reacting to a rate limit is automatic and always on.** An HTTP 429 becomes
+`%EhKsef.Error{kind: :rate_limited, retry_after: seconds}`, and a retryable request is
+retried after the delay KSeF asks for in `retry-after`, falling back to exponential
+backoff with jitter. You do not configure anything for that.
+
+*Staying under* the limit in the first place is the separate, opt-in job of
+`:rate_limiter`, whose default does not throttle. See
+[Swapping implementations](#swapping-implementations).
+
 Retries only ever apply to idempotent requests. Authentication, token redemption and
 token refresh are never retried, because each consumes single-use state and a retry
-can destroy a session you already hold.
+can destroy a session you already hold. A 429 on one of those is therefore a hard
+failure — the reason pacing is worth doing rather than only reacting.
 
 One setting lives outside `EhKsef.Config`, because the function that uses it —
 `EhKsef.Invoice.Builder.validate/2` — talks to no server and takes no config:
@@ -581,7 +591,7 @@ neither. See [`guides/server.md`](guides/server.md).
 
 ## What is covered
 
-Of the 59 endpoints in KSeF API v2, **41** are implemented:
+Of the 59 endpoints in KSeF API v2, **44** are implemented:
 
 | Area | Status |
 | --- | --- |
@@ -591,8 +601,9 @@ Of the 59 endpoints in KSeF API v2, **41** are implemented:
 | Fetching invoices | ✅ complete |
 | Sending invoices, UPO | ✅ complete |
 | Public keys | ✅ complete |
-| Permissions (`/permissions/*`) | 🔄 reading and revoking; granting planned |
-| Peppol, rate limits, offline QR codes | ⏳ planned |
+| Permissions (`/permissions/*`) | 🔄 3 of the 8 grant queries, and revoking a common grant; the other queries, revoking an authorization, and granting are planned |
+| Reading effective limits (`/rate-limits`, `/limits/*`) | ✅ complete |
+| Peppol (`/peppol/query`) | ⏳ planned |
 
 `mix eh_ksef.check_endpoints` diffs what is implemented against `EhKsef.OpenAPI`, the
 endpoint table generated from the bundled `priv/openapi/ksef-v2.json`, so this table
