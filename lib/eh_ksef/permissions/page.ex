@@ -3,7 +3,7 @@ defmodule EhKsef.Permissions.Page do
   One page of permission records, and whether there is another.
 
   Paging here is the simple kind: read `:has_more?`, and if it is true ask again with
-  the offset advanced by the page size. There is no truncation signal — unlike
+  the page offset advanced by one. There is no truncation signal — unlike
   `EhKsef.Invoices.Page`, these endpoints have no record cap to re-anchor around, so a
   loop that stops when `:has_more?` is false has seen everything.
 

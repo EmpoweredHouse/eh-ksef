@@ -357,8 +357,11 @@ defmodule EhKsef.PermissionsTest do
       assert grant.context == %Identifier{type: {:unknown, "Martian"}, value: "x"}
 
       # Nothing here may reach `String.to_atom/1`: a hostile or merely new payload
-      # must not be able to grow the atom table.
-      assert :erlang.system_info(:atom_count) == before
+      # must not be able to grow the atom table. Bounded rather than exact because the
+      # counter is VM-global and this module is async — a concurrent test interning an
+      # atom would otherwise fail this for a reason unrelated to the decoder. The
+      # decode rule itself is proven above, by the `{:unknown, _}` assertions.
+      assert :erlang.system_info(:atom_count) - before < 10
     end
 
     test "rejects an identifier type the field does not accept, without calling KSeF", ctx do

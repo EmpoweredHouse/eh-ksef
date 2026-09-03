@@ -6,8 +6,7 @@ defmodule EhKsef.RateLimiter do
   Throttling is **opt-in**. The default, `EhKsef.RateLimiter.None`, does nothing —
   a library has no business blocking its caller's process by default, and many
   hosts already have their own limiter or run calls through a job queue. When you
-  do want it, `EhKsef.RateLimiter.TokenBucket` is a shared GenServer keyed by
-  environment.
+  do want pacing, implement this behaviour over the limiter you already run.
 
   Reacting to a 429 is separate and always on: `EhKsef.HTTP.Req` honours the
   `retry-after` header, and `EhKsef.Error.retryable?/1` reports rate-limit errors as

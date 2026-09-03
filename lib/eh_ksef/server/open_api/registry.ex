@@ -244,7 +244,7 @@ defmodule EhKsef.Server.OpenAPI.Registry do
       summary: "Search invoice metadata",
       description:
         "Field names are this service's own, in snake_case. Enum values are accepted " <>
-          "in KSeF's spelling too. Paging is read from the same body.\n\nFor incremental sync use `dateType: \"PermanentStorage\"` " <>
+          "in KSeF's spelling too. Paging is read from the same body.\n\nFor incremental sync use `date_type: \"permanent_storage\"` " <>
           "and resume from `permanent_storage_hwm_date`: it is the only date that moves " <>
           "monotonically forward, so a sync keyed on the others silently misses " <>
           "invoices that arrive late.",
@@ -433,7 +433,7 @@ defmodule EhKsef.Server.OpenAPI.Registry do
       path: "/v1/certificates/limits",
       summary: "Certificate allowances",
       description:
-        "How many certificate requests and certificates remain. Check `canRequest` " <>
+        "How many certificate requests and certificates remain. Check `can_request` " <>
           "rather than comparing the numbers yourself — other conditions feed into it.",
       public?: false,
       parameters: [],

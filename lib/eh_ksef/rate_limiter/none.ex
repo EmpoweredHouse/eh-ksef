@@ -6,7 +6,7 @@ defmodule EhKsef.RateLimiter.None do
   blocking the caller's process on a hidden timer is a surprise, and hosts that
   drive KSeF from a job queue are usually pacing requests already.
 
-  Switch to `EhKsef.RateLimiter.TokenBucket` when you want the library to pace itself.
+  Implement `EhKsef.RateLimiter` yourself when you want the library to pace itself.
   """
 
   @behaviour EhKsef.RateLimiter

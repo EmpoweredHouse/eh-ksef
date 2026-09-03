@@ -150,8 +150,22 @@ defmodule EhKsef.Server.ValidateTest do
 
       assert conn.status == 400
       assert ["application/problem+json" <> _charset] = Conn.get_resp_header(conn, "content-type")
-      assert %{"title" => "validation", "detail" => detail} = Jason.decode!(conn.resp_body)
+      assert %{"title" => "validation", "detail" => detail} = body = Jason.decode!(conn.resp_body)
       assert detail =~ "subject_type"
+      # The Problem schema declares `trace_id`, and the router's own problems emit it.
+      # A `traceId` here would make this plug the one endpoint that answers off-contract.
+      assert Map.has_key?(body, "trace_id")
+      refute Map.has_key?(body, "traceId")
+    end
+
+    test "an unknown HTTP method reaches the router's 404 instead of raising", %{opts: opts} do
+      # This plug runs before `:dispatch` and `plug :match` sets `plug_route` for the
+      # catch-all too, so it sees every method. Deriving an atom from the method name
+      # turned `ZZQUERY /healthz` into a 500. `/healthz` is public, so `:authenticate`
+      # does not halt it first.
+      conn = call(conn("ZZQUERY", "/healthz"), opts)
+
+      assert conn.status == 404
     end
 
     test "rejects a missing required field", %{opts: opts} do

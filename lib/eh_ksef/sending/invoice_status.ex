@@ -120,4 +120,7 @@ defmodule EhKsef.Sending.InvoiceStatus do
   @spec pending?(t()) :: boolean()
   def pending?(%__MODULE__{status_code: code}) when is_integer(code), do: code < 200
   def pending?(%__MODULE__{status_code: nil}), do: true
+  # `from_api/1` does not check the type of `status.code`, so a non-integer must not
+  # raise here when `accepted?/1` and `rejected?/1` merely answer `false`.
+  def pending?(%__MODULE__{}), do: false
 end

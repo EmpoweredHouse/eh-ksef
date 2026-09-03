@@ -7,13 +7,13 @@ defmodule EhKsef.Server.Schema do
   Because of one field. `EhKsef.Server.Params` parses timestamps with
   `EhKsef.Util.parse_datetime/1`, and a library validator brings its own `date-time`
   regex. Any disagreement between the two would be a silent behaviour change on
-  `dateRange.from` — accepted by the validator, then rejected by the parser, or worse,
+  `date_range.from` — accepted by the validator, then rejected by the parser, or worse,
   the reverse. Here `format: "date-time"` delegates to `parse_datetime/1` directly, so
   the two agree by construction rather than by coincidence.
 
   The rest is `type`, `required`, `enum` and friends, which is not much code. `$ref` is
   resolved lazily through a resolver the caller supplies, so a nested reference such as
-  `InvoiceQueryRequest.dateRange` is followed rather than skipped.
+  `InvoiceQueryRequest.date_range` is followed rather than skipped.
 
   ## The guard rail
 
@@ -79,7 +79,7 @@ defmodule EhKsef.Server.Schema do
     end
   end
 
-  # `path` names the offending field the way a caller wrote it, e.g. `dateRange.from`.
+  # `path` names the offending field the way a caller wrote it, e.g. `date_range.from`.
   @spec errors(term(), map(), String.t(), (String.t() -> map()) | nil) :: [String.t()]
   defp errors(value, %{"$ref" => "#/components/schemas/" <> name}, path, resolver)
        when is_function(resolver, 1) do

@@ -15,8 +15,8 @@ if Code.ensure_loaded?(Plug.Router) do
     they are shared with callers using the library directly. Duplicating them here would
     make the HTTP path and the Elixir path disagree.
 
-    So this catches `"subjectType": 5` and a missing `dateRange.from`; `Params` still
-    catches `"subjectType": "Everyone"`. Both render the same
+    So this catches `"subject_type": 5` and a missing `date_range.from`; `Params` still
+    catches `"subject_type": "Everyone"`. Both render the same
     `EhKsef.Error.new(:validation, …)`, so a client sees one error format.
 
     ## The XML body is never read here
@@ -128,7 +128,7 @@ if Code.ensure_loaded?(Plug.Router) do
           status: 400,
           detail: first,
           code: nil,
-          traceId: nil,
+          trace_id: nil,
           errors: details
         })
       )
@@ -145,7 +145,22 @@ if Code.ensure_loaded?(Plug.Router) do
       end
     end
 
-    @spec method(Plug.Conn.t()) :: atom()
-    defp method(conn), do: conn.method |> String.downcase() |> String.to_existing_atom()
+    @methods %{
+      "GET" => :get,
+      "POST" => :post,
+      "PUT" => :put,
+      "PATCH" => :patch,
+      "DELETE" => :delete,
+      "HEAD" => :head,
+      "OPTIONS" => :options
+    }
+
+    # `plug :match` sets `plug_route` for the router's catch-all too, so this runs for
+    # any method at all. `String.to_existing_atom/1` raised on one whose atom happens
+    # not to exist — `PROPFIND /healthz` became a 500 instead of the 404 the catch-all
+    # would have sent. An unrecognised method cannot match a declared operation, so
+    # `nil` is the honest answer and `Registry.fetch/2` returns `:error` for it.
+    @spec method(Plug.Conn.t()) :: atom() | nil
+    defp method(conn), do: Map.get(@methods, conn.method)
   end
 end

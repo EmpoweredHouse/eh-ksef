@@ -65,7 +65,7 @@ defmodule EhKsef.Server.SendTest do
     assert result.session_reference_number == "20260901-SE-ABC"
     assert result.invoice_reference_number == "20260901-EI-ABC"
     assert result.status == "pending"
-    refute Map.has_key?(result, :ksefNumber)
+    refute Map.has_key?(result, :ksef_number)
   end
 
   test "with wait, returns the KSeF number and the UPO", ctx do

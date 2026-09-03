@@ -241,7 +241,7 @@ end
 ## What is not covered yet
 
 Of the nineteen `/permissions/*` endpoints, this library wraps five: the three queries
-above, revocation, and operation status. Not yet wrapped: the nine grant endpoints,
+above, revocation, and operation status. Not yet wrapped: the seven grant endpoints,
 `/permissions/query/entities/roles`, `/permissions/query/subordinate-entities/roles`,
 `/permissions/query/subunits/grants`, `/permissions/query/authorizations/grants`,
 `/permissions/query/eu-entities/grants`, `/permissions/attachments/status`, and
