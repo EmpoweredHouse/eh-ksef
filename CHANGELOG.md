@@ -124,6 +124,14 @@ All notable changes to this project are documented here. The format follows
   bundled OpenAPI description.
 - Guides for authentication, permissions, certificates, fetching, sending, testing
   and the headless service.
+- `EhKsef.Config` takes `:req_steps`, a list of functions from `Req.Request` to
+  `Req.Request` (default `[]`). `EhKsef.HTTP.Req` now builds each request with
+  `Req.new/1` and applies the steps in order before sending, so a `Req` plugin — an
+  egress proxy, request signing, tracing — can be attached without replacing the
+  transport. Headers, idempotency-aware retries and error normalization are unchanged.
+- The permissions guide records that a bureau's company seal authenticates directly in
+  a client's context once the client has granted the bureau's NIP `InvoiceRead` or
+  `InvoiceWrite`; the indirect grant is needed only for the bureau's staff.
 
 ### Fixed
 

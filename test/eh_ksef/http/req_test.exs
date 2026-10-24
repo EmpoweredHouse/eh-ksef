@@ -188,4 +188,86 @@ defmodule EhKsef.HTTP.ReqTest do
       assert :counters.get(count, 1) == 2
     end
   end
+
+  describe ":req_steps" do
+    # The shape of a Req plugin such as EHOS's egress proxy: it takes the built
+    # request and appends a request step of its own.
+    defp tagging_plugin(test_pid) do
+      fn %Req.Request{} = req ->
+        send(test_pid, {:plugin_saw, req.method, URI.to_string(req.url)})
+
+        Req.Request.append_request_steps(req,
+          tag: &Req.Request.put_header(&1, "x-tagged-by", "plugin")
+        )
+      end
+    end
+
+    test "runs each step on every request, after the library's own options", %{config: config} do
+      stub_with(fn conn ->
+        assert Conn.get_req_header(conn, "x-tagged-by") == ["plugin"]
+        # The plugin adds to the request; it does not replace what the library sent.
+        assert Conn.get_req_header(conn, "authorization") == ["Bearer jwt-abc"]
+        assert Conn.get_req_header(conn, "x-error-format") == ["problem-details"]
+        Req.Test.json(conn, %{})
+      end)
+
+      config = %{config | req_steps: [tagging_plugin(self())]}
+
+      for path <- ["/certificates/limits", "/sessions"] do
+        request = Request.get(path, access_token: "jwt-abc")
+        assert {:ok, %{status: 200}} = EhKsef.HTTP.Req.request(request, config)
+
+        assert_received {:plugin_saw, :get, url}
+        assert url == config.base_url <> "/v2" <> path
+      end
+    end
+
+    test "applies the steps in order", %{config: config} do
+      stub_with(fn conn ->
+        assert Conn.get_req_header(conn, "x-order") == ["second"]
+        Req.Test.json(conn, %{})
+      end)
+
+      first = &Req.Request.put_header(&1, "x-order", "first")
+      second = &Req.Request.put_header(&1, "x-order", "second")
+      config = %{config | req_steps: [first, second]}
+
+      assert {:ok, %{status: 200}} = EhKsef.HTTP.Req.request(Request.get("/x"), config)
+    end
+
+    test "keeps idempotency-aware retries", %{config: config} do
+      count = :counters.new(1, [])
+
+      stub_with(fn conn ->
+        :counters.add(count, 1, 1)
+        Conn.send_resp(conn, 503, "")
+      end)
+
+      config = %{config | max_retries: 1, req_steps: [tagging_plugin(self())]}
+
+      assert {:ok, %{status: 503}} =
+               EhKsef.HTTP.Req.request(Request.get("/x", idempotent?: true), config)
+
+      assert :counters.get(count, 1) == 2
+
+      :counters.put(count, 1, 0)
+
+      assert {:ok, %{status: 503}} =
+               EhKsef.HTTP.Req.request(Request.post("/auth/token/redeem"), config)
+
+      assert :counters.get(count, 1) == 1
+    end
+
+    test "defaults to none, leaving the request as the library built it", %{config: config} do
+      assert config.req_steps == []
+
+      stub_with(fn conn ->
+        assert Conn.get_req_header(conn, "x-tagged-by") == []
+        assert Conn.get_req_header(conn, "x-error-format") == ["problem-details"]
+        Req.Test.json(conn, %{})
+      end)
+
+      assert {:ok, %{status: 200}} = EhKsef.HTTP.Req.request(Request.get("/x"), config)
+    end
+  end
 end

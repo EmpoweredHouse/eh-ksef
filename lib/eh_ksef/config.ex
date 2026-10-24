@@ -39,6 +39,17 @@ defmodule EhKsef.Config do
       config = EhKsef.Config.new(environment: :test, http_options: [plug: {Req.Test, EhKsef}])
 
   See `guides/testing.md`.
+
+  ## Req plugins
+
+  A `Req` plugin takes the built `Req.Request` rather than an option, so it cannot go in
+  `:http_options`. Put it in `:req_steps`, and `EhKsef.HTTP.Req` applies it to every
+  request, after its own options:
+
+      config = EhKsef.Config.new(environment: :prod, req_steps: [&MyApp.Egress.attach/1])
+
+  A step adds to what the library built; the `x-error-format` header, the
+  idempotency-aware retries and the error normalization all still apply.
   """
 
   alias EhKsef.Config.Schema
@@ -49,6 +60,7 @@ defmodule EhKsef.Config do
           base_url: String.t(),
           http: module(),
           http_options: keyword(),
+          req_steps: [(Req.Request.t() -> Req.Request.t())],
           signer: module(),
           crypto: module(),
           key_store: module(),
@@ -66,6 +78,7 @@ defmodule EhKsef.Config do
     :base_url,
     http: EhKsef.HTTP.Req,
     http_options: [],
+    req_steps: [],
     signer: EhKsef.Signer.XmlDSig,
     crypto: EhKsef.Crypto.Default,
     key_store: EhKsef.KeyStore.API,
