@@ -64,6 +64,14 @@ A selective indirect grant is refused unless the client's grant in step 1 carrie
 none of its employees can, and the only way to see that is
 `query_entity_grants/4` in the client's context, reading `:can_delegate?`.
 
+**The bureau itself needs only step 1.** Its company seal — a KSeF certificate whose
+subject carries `organizationIdentifier=VATPL-<bureau NIP>` — authenticates directly in
+a client's context once that client has granted the bureau's NIP `InvoiceRead` and/or
+`InvoiceWrite`: build an `EhKsef.Credential.Certificate` from the seal with the
+*client's* NIP and call `EhKsef.Auth.authenticate/2`. The
+indirect grant in step 2 is needed only for the bureau's *people*. Verified against
+production KSeF on 2026-10-23 with two real company seals.
+
 ```elixir
 # In the client's context: who may act for us, and may they sub-delegate?
 {:ok, page} = EhKsef.Permissions.query_entity_grants(config, client_session)

@@ -38,6 +38,17 @@ defmodule EhKsef.Config.Schema do
         "Passed through to the transport verbatim. With `EhKsef.HTTP.Req` these are `Req` options, " <>
           "so `[plug: {Req.Test, EhKsef}]` intercepts every request in tests."
     ],
+    req_steps: [
+      type: {:list, {:fun, 1}},
+      default: [],
+      doc:
+        "Functions of one argument, each taking a `Req.Request` and returning one, applied " <>
+          "in order to every request `EhKsef.HTTP.Req` builds, after the library's own options " <>
+          "and `:http_options`. This is where a `Req` plugin goes — one that attaches an " <>
+          "egress proxy, signs requests or adds tracing — since a plugin needs the built " <>
+          "request rather than an option. The library's headers, retries and error handling " <>
+          "stay in place; a step adds to the request. Ignored by other `:http` transports."
+    ],
     signer: [
       type: :atom,
       default: EhKsef.Signer.XmlDSig,

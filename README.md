@@ -471,6 +471,15 @@ token refresh are never retried, because each consumes single-use state and a re
 can destroy a session you already hold. A 429 on one of those is therefore a hard
 failure — the reason pacing is worth doing rather than only reacting.
 
+A `Req` plugin — one that routes requests through an egress proxy, say — needs the built
+request rather than an option, so it goes in `:req_steps`. Each function takes a
+`Req.Request` and returns one, and runs on every request after the library's own
+options; headers, retries and error handling are unchanged:
+
+```elixir
+EhKsef.Config.new(environment: :prod, req_steps: [&MyApp.Egress.attach/1])
+```
+
 One setting lives outside `EhKsef.Config`, because the function that uses it —
 `EhKsef.Invoice.Builder.validate/2` — talks to no server and takes no config:
 

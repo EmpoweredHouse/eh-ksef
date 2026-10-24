@@ -41,6 +41,19 @@ defmodule EhKsef.ConfigTest do
         Config.new(environment: :test, timout: 1_000)
       end
     end
+
+    test "takes :req_steps as a list of one-argument functions, defaulting to none" do
+      assert Config.new(environment: :test).req_steps == []
+
+      step = &Req.Request.put_header(&1, "x-step", "1")
+      assert Config.new(environment: :test, req_steps: [step]).req_steps == [step]
+
+      # A Req plugin takes one argument; a two-argument function is a mistake
+      # better caught here than as a crash on the first request.
+      assert_raise NimbleOptions.ValidationError, ~r/req_steps/, fn ->
+        Config.new(environment: :test, req_steps: [fn _req, _opts -> :ok end])
+      end
+    end
   end
 
   describe "new_safe/1" do

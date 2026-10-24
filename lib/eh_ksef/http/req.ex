@@ -13,6 +13,9 @@ defmodule EhKsef.HTTP.Req do
       each consumes single-use state and a retry can destroy a session you already hold.
     * **429 uses `retry-after`.** When KSeF sends the header, its value is used as the
       backoff instead of the configured `:retry_delay`.
+    * **`config.req_steps` run on every request.** Each is applied, in order, to the
+      built `Req.Request` before it is sent — the place for a `Req` plugin such as an
+      egress proxy. See `EhKsef.Config`.
     * **Non-JSON bodies stay binary.** Invoice XML, UPO XML and encrypted ZIP parts are
       returned untouched; only `application/json` and `application/problem+json` are decoded.
 
@@ -52,6 +55,8 @@ defmodule EhKsef.HTTP.Req do
   def request(%Request{} = request, %EhKsef.Config{} = config) do
     request
     |> req_options(config)
+    |> Req.new()
+    |> apply_steps(config.req_steps)
     |> Req.request()
     |> case do
       {:ok, %Req.Response{} = response} ->
@@ -66,6 +71,14 @@ defmodule EhKsef.HTTP.Req do
         {:error, EhKsef.Error.from_transport(reason)}
     end
   end
+
+  # Each step is a Req plugin, such as an egress proxy: it needs the built request,
+  # which a keyword option cannot reach. Applied last, so it sees and adds to
+  # everything the library set rather than being overwritten by it.
+  @spec apply_steps(Req.Request.t(), [(Req.Request.t() -> Req.Request.t())]) ::
+          Req.Request.t()
+  defp apply_steps(%Req.Request{} = req, steps),
+    do: Enum.reduce(steps, req, fn step, acc -> step.(acc) end)
 
   @spec req_options(Request.t(), EhKsef.Config.t()) :: keyword()
   defp req_options(%Request{} = request, %EhKsef.Config{} = config) do
