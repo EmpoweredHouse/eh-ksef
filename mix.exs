@@ -1,7 +1,7 @@
 defmodule EhKsef.MixProject do
   use Mix.Project
 
-  @version "0.1.0"
+  @version "0.1.1"
   @source_url "https://github.com/EmpoweredHouse/eh-ksef"
 
   def project do
@@ -69,7 +69,7 @@ defmodule EhKsef.MixProject do
       # --- Data handling --------------------------------------------------
       {:sweet_xml, "~> 0.7"},
       {:zstream, "~> 0.6"},
-      {:decimal, "~> 2.0"},
+      {:decimal, "~> 2.0 or ~> 3.0"},
       {:nimble_options, "~> 1.1"},
       {:telemetry, "~> 1.2"},
       {:jason, "~> 1.4", optional: true},
