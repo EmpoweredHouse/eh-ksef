@@ -130,6 +130,12 @@ Amounts are `Decimal`. A few things about FA worth knowing:
 - **VAT is derived** as gross minus net, because FA reports it per rate.
 - **A non-numeric rate is not a zero rate.** `"zw"` (exempt), `"np"` (not subject) and
   `"oo"` (reverse charge) leave `:vat_rate` `nil`, with the literal in `:vat_rate_code`.
+- **A line is priced net or gross.** A retailer may price lines gross (art. 106e(7)–(8) of
+  the VAT Act): such a line has `:gross_unit_price` and `:gross_amount`, and its net pair is
+  usually `nil`. Each is read as written; neither is derived from the other.
+- **Payment as of issue.** `payment.status` is `:paid`, `:partially_paid` or `nil`, and `nil`
+  means the invoice says nothing, not that it is unpaid: FA has no mark for unpaid. A partial
+  payment's amounts are not carried; they are in `:raw_xml`.
 - **Addresses are two free-text lines**, so street, code and city are recovered
   heuristically. Foreign addresses usually keep only `:line1` and `:line2`.
 

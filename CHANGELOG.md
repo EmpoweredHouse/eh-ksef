@@ -4,6 +4,25 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] — 2026-10-27
+
+### Added
+
+- `EhKsef.Invoice.Payment` says whether the invoice was paid: `:status` (`:paid`,
+  `:partially_paid`, `{:unknown, code}`, or `nil` when the invoice says nothing, which is not
+  unpaid), `:paid_on` (for a payment in parts, the latest part's date), `:method` (from
+  `FormaPlatnosci`, `:other` for `PlatnoscInna`, `{:unknown, code}` for a code this release
+  does not know) and `:method_description`. `:partially_paid` carries no amounts: each part is
+  in `:raw_xml`. A `Platnosc` holding only these, which gave `payment: nil` before, now gives
+  a `%Payment{}` whose terms and account are `nil`.
+
+### Fixed
+
+- A line priced gross, as art. 106e(7) and (8) of the VAT Act allow a retailer, carries its
+  gross unit price (`P_9B`) and gross value (`P_11A`) in `EhKsef.Invoice.Line`'s new
+  `:gross_unit_price` and `:gross_amount`. Such a line had no price and no value at all,
+  since only the net pair (`P_9A`, `P_11`) was read.
+
 ## [0.2.0] — 2026-10-27
 
 ### Changed

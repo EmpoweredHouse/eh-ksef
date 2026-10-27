@@ -58,6 +58,75 @@ defmodule EhKsef.Invoice.ParserTest do
       assert Decimal.equal?(second.vat_rate, Decimal.new("8"))
     end
 
+    test "a line priced gross keeps its gross unit price and value, its net pair empty" do
+      invoice = Parser.parse!(fixture("fa3_gross_paid.xml"))
+
+      assert [first, second] = invoice.lines
+      assert first.gross_unit_price == Decimal.new("419.9900")
+      assert first.gross_amount == Decimal.new("419.99")
+      assert {first.unit_price, first.net_amount} == {nil, nil}
+      assert second.gross_amount == Decimal.new("1.99")
+    end
+
+    test "an invoice paid when issued says so, with the date and the method" do
+      payment = Parser.parse!(fixture("fa3_gross_paid.xml")).payment
+
+      assert payment.status == :paid
+      assert payment.paid_on == ~D[2026-09-01]
+      assert payment.method == :transfer
+      assert payment.due_date == nil
+    end
+
+    test "a payment in part, by another method, and by a method this release does not know" do
+      partial =
+        ~s(<Faktura><Fa><Platnosc><ZnacznikZaplatyCzesciowej>1</ZnacznikZaplatyCzesciowej><ZaplataCzesciowa><KwotaZaplatyCzesciowej>10</KwotaZaplatyCzesciowej><DataZaplatyCzesciowej>2026-09-02</DataZaplatyCzesciowej><FormaPlatnosci>1</FormaPlatnosci></ZaplataCzesciowa><PlatnoscInna>1</PlatnoscInna><OpisPlatnosci>Kompensata</OpisPlatnosci></Platnosc></Fa></Faktura>)
+
+      payment = Parser.parse!(partial).payment
+
+      assert payment.status == :partially_paid
+      # A partial payment's own method is not the invoice's.
+      assert payment.method == :other
+      assert payment.method_description == "Kompensata"
+
+      in_full =
+        ~s(<Faktura><Fa><Platnosc><ZnacznikZaplatyCzesciowej>2</ZnacznikZaplatyCzesciowej><FormaPlatnosci>9</FormaPlatnosci></Platnosc></Fa></Faktura>)
+
+      payment = Parser.parse!(in_full).payment
+
+      assert payment.status == :paid
+      assert payment.method == {:unknown, "9"}
+    end
+
+    test "paid in full in parts: paid, on the day of the last part" do
+      xml =
+        ~s(<Faktura><Fa><Platnosc><ZnacznikZaplatyCzesciowej>2</ZnacznikZaplatyCzesciowej>) <>
+          ~s(<ZaplataCzesciowa><KwotaZaplatyCzesciowej>5</KwotaZaplatyCzesciowej><DataZaplatyCzesciowej>2026-09-20</DataZaplatyCzesciowej></ZaplataCzesciowa>) <>
+          ~s(<ZaplataCzesciowa><KwotaZaplatyCzesciowej>10</KwotaZaplatyCzesciowej><DataZaplatyCzesciowej>2026-09-02</DataZaplatyCzesciowej></ZaplataCzesciowa>) <>
+          ~s(<FormaPlatnosci> 06 </FormaPlatnosci></Platnosc></Fa></Faktura>)
+
+      payment = Parser.parse!(xml).payment
+
+      assert payment.status == :paid
+      assert payment.paid_on == ~D[2026-09-20]
+      # FA types the code as an integer, so a padded one is the same code.
+      assert payment.method == :transfer
+    end
+
+    test "a payment code this release does not know is kept, never read as nothing" do
+      xml =
+        ~s(<Faktura><Fa><Platnosc><Zaplacono>2</Zaplacono><PlatnoscInna>3</PlatnoscInna></Platnosc></Fa></Faktura>)
+
+      payment = Parser.parse!(xml).payment
+
+      assert payment.status == {:unknown, "2"}
+      assert payment.method == {:unknown, "3"}
+    end
+
+    test "an invoice that says nothing of payment has no status", %{invoice: invoice} do
+      assert invoice.payment.status == nil
+      assert invoice.payment.method == nil
+    end
+
     test "extracts payment details", %{invoice: invoice} do
       assert invoice.payment.due_date == ~D[2026-09-15]
       assert invoice.payment.iban == "PL61109010140000071219812874"
