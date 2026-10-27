@@ -130,6 +130,9 @@ Amounts are `Decimal`. A few things about FA worth knowing:
 - **VAT is derived** as gross minus net, because FA reports it per rate.
 - **A non-numeric rate is not a zero rate.** `"zw"` (exempt), `"np"` (not subject) and
   `"oo"` (reverse charge) leave `:vat_rate` `nil`, with the literal in `:vat_rate_code`.
+- **A line is priced net or gross.** A retailer may price lines gross (art. 106e(7)–(8) of
+  the VAT Act): such a line has `:unit_price_gross` and `:gross_amount`, and its net pair is
+  `nil`.
 - **Addresses are two free-text lines**, so street, code and city are recovered
   heuristically. Foreign addresses usually keep only `:line1` and `:line2`.
 

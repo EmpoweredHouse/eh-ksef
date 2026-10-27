@@ -20,7 +20,7 @@ defmodule EhKsef.Invoice.Parser do
   | `:currency` | `KodWaluty`, defaulting to `PLN` |
   | `:kind` | `RodzajFaktury` |
   | `:seller` / `:buyer` | `Podmiot1` / `Podmiot2` |
-  | `:payment` | `Platnosc` — first `RachunekBankowy`, first `TerminPlatnosci` |
+  | `:payment` | `Platnosc` — status, date and method of payment, first `RachunekBankowy`, first `TerminPlatnosci` |
   | `:lines` | `FaWiersz` |
 
   ### Net total
@@ -286,6 +286,10 @@ defmodule EhKsef.Invoice.Parser do
       )
 
     payment = %Payment{
+      status: payment_status(document),
+      paid_on: date(platnosc_text(document, "DataZaplaty")),
+      method: payment_method(document),
+      method_description: presence(platnosc_text(document, "OpisPlatnosci")),
       due_date:
         date(
           xpath(
@@ -299,6 +303,42 @@ defmodule EhKsef.Invoice.Parser do
     }
 
     if payment == %Payment{}, do: nil, else: payment
+  end
+
+  # A direct child of `Platnosc`: a partial payment's own `FormaPlatnosci` is not the invoice's.
+  @spec platnosc_text(term(), String.t()) :: String.t()
+  defp platnosc_text(document, element) do
+    xpath(document, ~x"//*[local-name()='Platnosc']/*[local-name()='#{element}'][1]/text()"s)
+  end
+
+  @spec payment_status(term()) :: :paid | :partially_paid | nil
+  defp payment_status(document) do
+    case {platnosc_text(document, "Zaplacono"),
+          platnosc_text(document, "ZnacznikZaplatyCzesciowej")} do
+      {"1", _partial} -> :paid
+      {_paid, "1"} -> :partially_paid
+      {_paid, "2"} -> :paid
+      _none -> nil
+    end
+  end
+
+  @payment_methods %{
+    "1" => :cash,
+    "2" => :card,
+    "3" => :voucher,
+    "4" => :cheque,
+    "5" => :credit,
+    "6" => :transfer,
+    "7" => :mobile
+  }
+
+  @spec payment_method(term()) :: Payment.method() | nil
+  defp payment_method(document) do
+    case {platnosc_text(document, "FormaPlatnosci"), platnosc_text(document, "PlatnoscInna")} do
+      {"", "1"} -> :other
+      {"", _other} -> nil
+      {code, _other} -> Map.get(@payment_methods, code, {:unknown, code})
+    end
   end
 
   @spec lines(term()) :: [Line.t()]
@@ -315,6 +355,8 @@ defmodule EhKsef.Invoice.Parser do
         quantity: decimal(node_text(node, "P_8B")),
         unit_price: decimal(node_text(node, "P_9A")),
         net_amount: decimal(node_text(node, "P_11")),
+        unit_price_gross: decimal(node_text(node, "P_9B")),
+        gross_amount: decimal(node_text(node, "P_11A")),
         vat_rate: decimal(rate),
         vat_rate_code: rate
       }

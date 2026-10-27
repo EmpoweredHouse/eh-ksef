@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] — 2026-10-27
+
+### Fixed
+
+- A line priced gross, as art. 106e(7) and (8) of the VAT Act allow a retailer, carries its
+  gross unit price (`P_9B`) and gross value (`P_11A`) in `EhKsef.Invoice.Line`'s new
+  `:unit_price_gross` and `:gross_amount`. Such a line had no price and no value at all,
+  since only the net pair (`P_9A`, `P_11`) was read.
+
+### Added
+
+- `EhKsef.Invoice.Payment` says whether the invoice was paid: `:status` (`:paid`,
+  `:partially_paid`, or `nil` when the invoice says nothing), `:paid_on`, `:method` (from
+  `FormaPlatnosci`, `:other` for `PlatnoscInna`, `{:unknown, code}` for a code this release
+  does not know) and `:method_description`.
+
 ## [0.2.0] — 2026-10-27
 
 ### Changed

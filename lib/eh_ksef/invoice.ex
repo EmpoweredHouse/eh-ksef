@@ -67,7 +67,13 @@ defmodule EhKsef.Invoice do
     | `:quantity` | `P_8B` |
     | `:unit_price` | `P_9A` |
     | `:net_amount` | `P_11` |
+    | `:unit_price_gross` | `P_9B` |
+    | `:gross_amount` | `P_11A` |
     | `:vat_rate` | `P_12` |
+
+    A line priced net carries `:unit_price` and `:net_amount`; one priced gross, as art.
+    106e(7) and (8) of the VAT Act allow a retailer, carries `:unit_price_gross` and
+    `:gross_amount` instead, and the net pair is `nil`. Neither is derived from the other.
 
     `:vat_rate` is `nil` when the rate is not numeric — `"zw"` (exempt), `"np"` (not
     subject), `"oo"` (reverse charge). The literal is kept in `:vat_rate_code`, since
@@ -82,6 +88,8 @@ defmodule EhKsef.Invoice do
             quantity: Decimal.t() | nil,
             unit_price: Decimal.t() | nil,
             net_amount: Decimal.t() | nil,
+            unit_price_gross: Decimal.t() | nil,
+            gross_amount: Decimal.t() | nil,
             vat_rate: Decimal.t() | nil,
             vat_rate_code: String.t() | nil
           }
@@ -93,6 +101,8 @@ defmodule EhKsef.Invoice do
       :quantity,
       :unit_price,
       :net_amount,
+      :unit_price_gross,
+      :gross_amount,
       :vat_rate,
       :vat_rate_code
     ]
@@ -102,19 +112,57 @@ defmodule EhKsef.Invoice do
     @moduledoc """
     Payment details from the invoice's `Platnosc` element.
 
-    Only the first bank account is carried; FA allows several, and the rest are in
-    `:raw_xml` if you need them.
+    | Field | FA element |
+    | --- | --- |
+    | `:status` | `Zaplacono` (`:paid`), or `ZnacznikZaplatyCzesciowej` (`1` `:partially_paid`, `2` `:paid`) |
+    | `:paid_on` | `DataZaplaty` |
+    | `:method` | `FormaPlatnosci`, or `:other` for `PlatnoscInna` |
+    | `:method_description` | `OpisPlatnosci`, what the other method is |
+    | `:due_date` | the first `TerminPlatnosci`'s `Termin` |
+    | `:iban`, `:swift`, `:bank_name` | the first `RachunekBankowy` |
+
+    `:status` is `nil` when the invoice says nothing of payment, which is not the same as
+    unpaid. Only the first bank account is carried; FA allows several, and they, like each
+    partial payment's amount and date, are in `:raw_xml` if you need them.
     """
 
-    @typedoc "Payment terms and the first bank account named."
+    @typedoc """
+    How an invoice was paid, as `FormaPlatnosci` codes it, or `:other`; a code this release
+    does not know is `{:unknown, code}`.
+    """
+    @type method ::
+            :cash
+            | :card
+            | :voucher
+            | :cheque
+            | :credit
+            | :transfer
+            | :mobile
+            | :other
+            | {:unknown, String.t()}
+
+    @typedoc "Payment status, terms and the first bank account named."
     @type t :: %__MODULE__{
+            status: :paid | :partially_paid | nil,
+            paid_on: Date.t() | nil,
+            method: method() | nil,
+            method_description: String.t() | nil,
             due_date: Date.t() | nil,
             iban: String.t() | nil,
             swift: String.t() | nil,
             bank_name: String.t() | nil
           }
 
-    defstruct [:due_date, :iban, :swift, :bank_name]
+    defstruct [
+      :status,
+      :paid_on,
+      :method,
+      :method_description,
+      :due_date,
+      :iban,
+      :swift,
+      :bank_name
+    ]
   end
 
   @typedoc """
