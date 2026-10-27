@@ -148,9 +148,18 @@ defmodule EhKsef.InvoicesTest do
                ["KorZal", "VatXyz", nil]
 
       refute Invoices.Metadata.correction?(unknown)
+      assert Invoices.Metadata.correction?(%{unknown | hash_of_corrected_invoice: "aGFzaA=="})
     end
 
-    test "the query's filter takes every type the metadata decodes" do
+    test "knows every kind KSeF's API declares, and the query's filter sends each" do
+      declared =
+        "priv/openapi/ksef-v2.json"
+        |> File.read!()
+        |> Jason.decode!()
+        |> get_in(["components", "schemas", "InvoiceType", "enum"])
+
+      assert Enum.sort(Map.values(Invoices.Metadata.invoice_type_codes())) == Enum.sort(declared)
+
       for {type, code} <- Invoices.Metadata.invoice_type_codes() do
         filters =
           Query.new(

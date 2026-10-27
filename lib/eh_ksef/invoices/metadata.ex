@@ -205,6 +205,10 @@ defmodule EhKsef.Invoices.Metadata do
   @doc """
   Whether this is a correction of another invoice.
 
+  A kind this release does not know counts as a correction when KSeF names the invoice it
+  corrects (`hashOfCorrectedInvoice`): a correction kind KSeF adds must not pass for an
+  ordinary invoice.
+
   ## Examples
 
       iex> EhKsef.Invoices.Metadata.correction?(%EhKsef.Invoices.Metadata{ksef_number: "x", invoice_type: :correction})
@@ -212,8 +216,14 @@ defmodule EhKsef.Invoices.Metadata do
 
       iex> EhKsef.Invoices.Metadata.correction?(%EhKsef.Invoices.Metadata{ksef_number: "x", invoice_type: :vat})
       false
+
+      iex> EhKsef.Invoices.Metadata.correction?(%EhKsef.Invoices.Metadata{ksef_number: "x", invoice_type: {:unknown, "KorXyz"}, hash_of_corrected_invoice: "aGFzaA=="})
+      true
   """
   @spec correction?(t()) :: boolean()
+  def correction?(%__MODULE__{invoice_type: {:unknown, _code}, hash_of_corrected_invoice: hash}),
+    do: is_binary(hash)
+
   def correction?(%__MODULE__{invoice_type: type}),
     do:
       type in [
