@@ -51,6 +51,11 @@ being assigned a date.
   in windows.
 - **Monotonicity** — the cursor never moves backwards, so an out-of-order record
   cannot send it into a loop.
+- **The access token's life** — it lasts minutes, and KSeF's request limits (20 metadata
+  pages and 64 invoice downloads an hour) stretch a first sync to hours. The stream, and
+  `get/3`, refresh the token with the session's refresh token when it is about to
+  expire, and once after a 401, so the read does not end as a refused credential. The
+  refreshed token stays inside the stream; the session you hold is unchanged.
 
 Duplicates are still possible across a re-anchor, since the range boundary is
 inclusive. Deduplicate on `:ksef_number` if it matters.
@@ -60,6 +65,10 @@ inclusive. Deduplicate on `:ksef_number` if it matters.
 `stream_metadata/4` **raises** on an API failure rather than ending quietly. There is
 no error channel in `Enumerable`, and a silent stop looks exactly like "no more
 invoices" — the one failure mode a sync must not have.
+
+A 401 or 403 raised from the stream has survived a refresh, or the refresh itself was
+refused: that session is finished, and `EhKsef.Error.reauth_required?/1` is true.
+Authenticate again.
 
 ```elixir
 try do

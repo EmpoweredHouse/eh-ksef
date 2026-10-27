@@ -75,6 +75,10 @@ EC P-256 is the default and what the Ministry recommends; RSA-2048 is also accep
 :ok = EhKsef.Certificates.revoke(config, session, serial, reason: :key_compromise)
 ```
 
+A certificate's `:status` is `:active`, `:blocked`, `:revoked` or `:expired`, or
+`{:unknown, word}` for a state KSeF adds after this release. Treat only `:active` as
+usable: an unknown state is not a missing one.
+
 Revocation is permanent, and unavailable to a token-authenticated session. Use
 `:key_compromise` when the private key may have leaked — the reason is recorded, and
 it is worth recording accurately.

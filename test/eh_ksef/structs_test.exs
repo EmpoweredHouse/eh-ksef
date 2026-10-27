@@ -192,7 +192,7 @@ defmodule EhKsef.StructsTest do
                })
     end
 
-    test "ignores an unknown type or status rather than failing" do
+    test "keeps an unknown type or status as KSeF's word rather than failing" do
       assert {:ok, certificate} =
                Certificate.from_metadata(%{
                  "certificateSerialNumber" => "01AB",
@@ -200,8 +200,8 @@ defmodule EhKsef.StructsTest do
                  "status" => "Pending"
                })
 
-      assert certificate.type == nil
-      assert certificate.status == nil
+      assert certificate.type == {:unknown, "SomethingNew"}
+      assert certificate.status == {:unknown, "Pending"}
     end
 
     test "maps atoms back to KSeF's spellings" do

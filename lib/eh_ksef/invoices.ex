@@ -38,6 +38,7 @@ defmodule EhKsef.Invoices do
   alias EhKsef.HTTP.{Request, Response}
   alias EhKsef.Invoices.{Export, Metadata, Page, Query}
   alias EhKsef.Session
+  alias EhKsef.Session.Refresh
 
   @default_page_size 100
   @default_poll_interval 3_000
@@ -127,6 +128,16 @@ defmodule EhKsef.Invoices do
   It also chunks a range wider than `EhKsef.Limits.max_date_range_days/0`, which KSeF
   would otherwise reject outright.
 
+  ## A read longer than the access token
+
+  KSeF's access token lasts minutes, and under its request limits (20 metadata pages an
+  hour) a first sync takes hours. So the stream refreshes the token itself with the
+  session's refresh token (`EhKsef.Auth.refresh/2`): ahead of a page when the token is
+  about to expire, and once after a 401. The refreshed token stays with the stream; the
+  session you passed in is not changed. A 401 that survives the refresh, or a refused
+  refresh, is raised — that session is finished, and `EhKsef.Error.reauth_required?/1`
+  says so. A session without a refresh token is used as given.
+
   ## Options
 
     * `:page_size` — default `100`.
@@ -155,8 +166,8 @@ defmodule EhKsef.Invoices do
     date_type = Query.date_type(filters)
 
     Stream.resource(
-      fn -> initial_state(filters, opts) end,
-      &next_page(&1, config, session, date_type),
+      fn -> initial_state(filters, session, opts) end,
+      &next_page(&1, config, date_type),
       fn _state -> :ok end
     )
   end
@@ -170,6 +181,14 @@ defmodule EhKsef.Invoices do
 
   The body is the invoice XML, unencrypted. Parse it with `EhKsef.Invoice.Parser`.
 
+  When the session's access token is about to expire, or KSeF answers 401, the token is
+  refreshed with the session's refresh token and the download sent once more, as
+  `stream_metadata/4` does, so a loop of downloads may run longer than the token lives.
+  The refreshed session is not returned: a loop that keeps passing the old one refreshes
+  before each call once it has expired. That is correct, only one request more per
+  invoice; hold the session in `EhKsef.Session.Server`, or refresh it yourself, to avoid
+  it.
+
   ## Examples
 
       {:ok, xml} = EhKsef.Invoices.get(config, session, "5265877635-20260901-01ABCDEF1234-7A")
@@ -178,6 +197,15 @@ defmodule EhKsef.Invoices do
   @spec get(EhKsef.Config.t(), Session.t(), EhKsef.Types.ksef_number()) ::
           {:ok, binary()} | {:error, EhKsef.Error.t()}
   def get(%EhKsef.Config{} = config, %Session{} = session, ksef_number) do
+    with {:ok, xml, _session} <-
+           Refresh.run(config, session, &download_invoice(config, &1, ksef_number)) do
+      {:ok, xml}
+    end
+  end
+
+  @spec download_invoice(EhKsef.Config.t(), Session.t(), EhKsef.Types.ksef_number()) ::
+          {:ok, binary()} | {:error, EhKsef.Error.t()}
+  defp download_invoice(config, session, ksef_number) do
     request =
       Request.get("/invoices/ksef/#{ksef_number}",
         access_token: session.access_token,
@@ -424,12 +452,15 @@ defmodule EhKsef.Invoices do
 
   # --- Streaming ------------------------------------------------------------
 
-  @spec initial_state(Query.t(), keyword()) :: map()
-  defp initial_state(filters, opts) do
+  @spec initial_state(Query.t(), Session.t(), keyword()) :: map()
+  defp initial_state(filters, session, opts) do
     {from, to} = Query.range(filters)
 
     %{
       filters: filters,
+      # Carried in the state, not the closure, so a refreshed token serves every page
+      # after it.
+      session: session,
       window_from: from,
       # An open-ended range still needs an end, or the walk advances through
       # empty windows forever. No invoice can be dated after now.
@@ -443,25 +474,22 @@ defmodule EhKsef.Invoices do
     }
   end
 
-  @spec next_page(map(), EhKsef.Config.t(), Session.t(), EhKsef.Types.date_type()) ::
+  @spec next_page(map(), EhKsef.Config.t(), EhKsef.Types.date_type()) ::
           {[Metadata.t()], map()} | {:halt, map()}
-  defp next_page(%{done?: true} = state, _config, _session, _date_type),
+  defp next_page(%{done?: true} = state, _config, _date_type),
     do: {:halt, state}
 
-  defp next_page(%{pages: pages} = state, _config, _session, _date_type)
+  defp next_page(%{pages: pages} = state, _config, _date_type)
        when pages >= @max_pages,
        do: {:halt, state}
 
-  defp next_page(state, config, session, date_type) do
+  defp next_page(state, config, date_type) do
     filters = Query.put_range(state.filters, state.window_from, window_to(state))
+    opts = [page_offset: state.offset, page_size: state.page_size, sort_order: :asc]
 
-    case query_metadata(config, session, filters,
-           page_offset: state.offset,
-           page_size: state.page_size,
-           sort_order: :asc
-         ) do
-      {:ok, page} ->
-        advance(state, page, date_type)
+    case Refresh.run(config, state.session, &query_metadata(config, &1, filters, opts)) do
+      {:ok, page, session} ->
+        advance(%{state | session: session}, page, date_type)
 
       {:error, error} ->
         # Surfacing the error inside a lazy stream has to be a raise: there is no

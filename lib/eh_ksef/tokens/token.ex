@@ -49,15 +49,18 @@ defmodule EhKsef.Tokens.Token do
           | :enforcement_operations
           | :introspection
 
-  @typedoc "Who created a token, or which entity it acts for."
-  @type subject :: %{type: atom(), value: String.t()}
+  @typedoc """
+  Who created a token, or which entity it acts for. `:type` is `{:unknown, word}` for a
+  kind of identifier this release does not know.
+  """
+  @type subject :: %{type: atom() | {:unknown, String.t()}, value: String.t()}
 
   @typedoc "A KSeF token's metadata."
   @type t :: %__MODULE__{
           reference_number: EhKsef.Types.reference_number(),
           description: String.t() | nil,
-          permissions: [permission()],
-          status: status() | nil,
+          permissions: [permission() | {:unknown, String.t()}],
+          status: status() | {:unknown, String.t()} | nil,
           status_details: [String.t()],
           author: subject() | nil,
           context: subject() | nil,
@@ -129,7 +132,7 @@ defmodule EhKsef.Tokens.Token do
        reference_number: reference,
        description: body["description"],
        permissions: permissions(body["requestedPermissions"]),
-       status: Map.get(@statuses, body["status"]),
+       status: word(@statuses, body["status"]),
        status_details: body |> Map.get("statusDetails", []) |> List.wrap(),
        author: subject(body["authorIdentifier"], @author_types),
        context: subject(body["contextIdentifier"], @context_types),
@@ -227,13 +230,19 @@ defmodule EhKsef.Tokens.Token do
   @spec permissions() :: [permission()]
   def permissions, do: Map.values(@permissions)
 
-  @spec permissions(term()) :: [permission()]
+  # A permission KSeF adds is kept as `{:unknown, word}`, not dropped: a listing that
+  # silently shortens a token's permissions misstates what the token can do.
+  @spec permissions(term()) :: [permission() | {:unknown, String.t()}]
   defp permissions(values),
-    do: values |> List.wrap() |> Enum.map(&Map.get(@permissions, &1)) |> Enum.reject(&is_nil/1)
+    do: values |> List.wrap() |> Enum.map(&word(@permissions, &1)) |> Enum.reject(&is_nil/1)
 
   @spec subject(term(), map()) :: subject() | nil
   defp subject(%{"type" => type, "value" => value}, types),
-    do: %{type: Map.get(types, type, :unknown), value: value}
+    do: %{type: word(types, type), value: value}
 
   defp subject(_absent, _types), do: nil
+
+  @spec word(%{String.t() => atom()}, term()) :: atom() | {:unknown, String.t()} | nil
+  defp word(known, word) when is_binary(word), do: Map.get(known, word, {:unknown, word})
+  defp word(_known, _word), do: nil
 end

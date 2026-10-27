@@ -32,7 +32,7 @@ defmodule EhKsef.Auth.SessionInfo do
   @type t :: %__MODULE__{
           reference_number: EhKsef.Types.reference_number(),
           started_at: DateTime.t() | nil,
-          method: method(),
+          method: method() | nil,
           method_category: String.t() | nil,
           method_code: String.t() | nil,
           status_code: integer() | nil,
@@ -127,9 +127,10 @@ defmodule EhKsef.Auth.SessionInfo do
 
   def successful?(%__MODULE__{}), do: false
 
-  @spec method(String.t() | nil) :: method()
-  defp method(nil), do: {:unknown, ""}
-  defp method(value), do: Map.get(@methods, value, {:unknown, value})
+  # No method is `nil`, not `{:unknown, ""}`: an empty word would pass for one KSeF sent.
+  @spec method(term()) :: method() | nil
+  defp method(value) when is_binary(value), do: Map.get(@methods, value, {:unknown, value})
+  defp method(_value), do: nil
 
   @spec datetime(String.t() | nil) :: DateTime.t() | nil
   defp datetime(nil), do: nil

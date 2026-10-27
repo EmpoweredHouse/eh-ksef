@@ -4,18 +4,37 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] — 2026-10-27
 
 ### Changed
+
+- **Breaking:** every word KSeF sends that this release does not know decodes to
+  `{:unknown, word}` instead of `nil`, as `:invoice_type` below and `EhKsef.Permissions`
+  already did ([#12](https://github.com/EmpoweredHouse/eh-ksef/issues/12)). `nil` now means
+  only that KSeF sent nothing. This covers:
+  - `EhKsef.Certificates.Certificate`'s `:status`, `:type` and `subject_identifier.type`.
+    An unknown status read as `nil` passed for "no status", so a caller checking for
+    `:blocked` or `:revoked` took the certificate for usable. Treat only `:active` as usable;
+  - `EhKsef.Invoices.Metadata`'s `buyer.identifier_type` and `:invoicing_mode`;
+  - `EhKsef.Tokens.Token`'s `:status`, the subject `:type` of `:author` and `:context`
+    (a bare `:unknown` before, which lost the word), and `:permissions`, which dropped an
+    unknown permission from the list and now keeps it.
+
+  An atom-only pattern does not match `{:unknown, word}`, so a `case` over these fields with no
+  tuple or catch-all clause now raises `CaseClauseError` on a word KSeF adds. Add a
+  `{:unknown, word}` clause (or a catch-all) wherever you match them. The service renders such a
+  value as KSeF's word, and its description no longer enumerates these fields.
+- `EhKsef.Auth.SessionInfo`'s `:method` is `nil` when KSeF sent none, where it was
+  `{:unknown, ""}`.
 
 - **Breaking:** `EhKsef.Invoices.Metadata`'s `:invoice_type` is `{:unknown, code}` for a kind
   of invoice this release does not know, where it was `nil`, so an invoice of a kind KSeF added
   since is no longer indistinguishable from one KSeF gave no kind
   ([#11](https://github.com/EmpoweredHouse/eh-ksef/issues/11)).
   `nil` now means only that KSeF sent none. A caller that assumed an atom (`Atom.to_string/1`,
-  a map of labels) matches `{:unknown, code}` too, or reads `invoice_type_code/1`. The next
-  release is therefore 0.2.0. The service renders such a kind as KSeF's own word, as it renders
-  any `{:unknown, word}` it serves.
+  a map of labels, a `case` with only atom clauses) fails on `{:unknown, code}`: add a tuple or
+  catch-all clause, or read `invoice_type_code/1`, which gives KSeF's word for either. The service
+  renders such a kind as KSeF's own word, as it renders any `{:unknown, word}` it serves.
 
 ### Added
 
@@ -23,6 +42,18 @@ All notable changes to this project are documented here. The format follows
   (`"Vat"`, `"KorZal"`, or an unknown kind's), for a caller that records KSeF's answer as KSeF
   wrote it, and `invoice_type_codes/0` every kind this release knows. `EhKsef.Invoices.Query`'s
   `:invoice_types` filter reads the same list.
+
+### Fixed
+
+- `EhKsef.Invoices.stream_metadata/4` and `EhKsef.Invoices.get/3` refresh the access token
+  with the session's refresh token when it is about to expire, and once after a 401, then
+  send the read again ([#10](https://github.com/EmpoweredHouse/eh-ksef/issues/10)). KSeF's
+  access token lasts minutes, and a first sync under its request limits lasts hours, so a
+  long read got a 401 partway through that looked like a refused credential. A 401 that
+  survives the refresh, or a refused refresh, is still returned (raised, from the stream):
+  that session is finished. The refresh itself is never retried, and a session with no
+  refresh token is used as given. The stream keeps the refreshed token for its later pages;
+  the caller's session is not changed.
 
 ## [0.1.1] — 2026-10-24
 
