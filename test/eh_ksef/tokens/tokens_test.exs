@@ -173,7 +173,7 @@ defmodule EhKsef.TokensTest do
       assert Enum.filter(page, &Token.usable?/1) == [first]
     end
 
-    test "ignores permission values it does not recognise rather than crashing", ctx do
+    test "keeps a permission it does not recognise as KSeF's word rather than crashing", ctx do
       stub_json(%{
         "tokens" => [
           %{
@@ -184,7 +184,7 @@ defmodule EhKsef.TokensTest do
       })
 
       assert {:ok, page} = Tokens.list(ctx.config, ctx.session)
-      assert [%Token{permissions: [:invoice_read]}] = page.items
+      assert [%Token{permissions: [:invoice_read, {:unknown, "SomethingNew"}]}] = page.items
     end
 
     test "reports an entry with no reference number", ctx do

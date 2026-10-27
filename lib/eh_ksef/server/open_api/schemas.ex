@@ -270,11 +270,13 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
         "gross_amount" => amount("The gross total."),
         "vat_amount" => amount("The VAT total."),
         "currency" => nullable("string", "ISO 4217 code."),
-        "invoicing_mode" => %{
-          "type" => ["string", "null"],
-          "enum" => ["online", "offline", nil],
-          "description" => "Whether the invoice was issued online or in offline mode."
-        },
+        "invoicing_mode" =>
+          nullable(
+            "string",
+            "`online` or `offline`; a mode this release does not know arrives as KSeF's " <>
+              "own word.",
+            examples: ["online", "offline"]
+          ),
         "invoice_type" =>
           nullable(
             "string",
@@ -303,7 +305,13 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
 
   defp party do
     object(%{
-      "identifier_type" => nullable("string", "How the party is identified, e.g. `nip`."),
+      "identifier_type" =>
+        nullable(
+          "string",
+          "How the party is identified: `nip`, `vat_ue`, `other` or `none`; a kind this " <>
+            "release does not know arrives as KSeF's own word.",
+          examples: ["nip", "vat_ue"]
+        ),
       "identifier" => nullable("string", "The identifier value."),
       "name" => nullable("string", "The party's name.")
     })
@@ -457,15 +465,20 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
       %{
         "serial_number" => %{"type" => "string"},
         "name" => nullable("string", "The name given when the certificate was requested."),
-        "type" => %{
-          "type" => ["string", "null"],
-          "enum" => ["authentication", "offline", nil],
-          "description" => "`offline` certificates sign invoices issued without KSeF."
-        },
-        "status" => %{
-          "type" => ["string", "null"],
-          "enum" => ["active", "blocked", "revoked", "expired", nil]
-        },
+        "type" =>
+          nullable(
+            "string",
+            "`authentication` or `offline`; `offline` certificates sign invoices issued " <>
+              "without KSeF. A type this release does not know arrives as KSeF's own word.",
+            examples: ["authentication", "offline"]
+          ),
+        "status" =>
+          nullable(
+            "string",
+            "`active`, `blocked`, `revoked` or `expired`; a state this release does not " <>
+              "know arrives as KSeF's own word, so only `active` means usable.",
+            examples: ["active", "revoked"]
+          ),
         "common_name" => nullable("string", "The certificate's CN."),
         "subject_identifier" => nullable_ref("SubjectIdentifier", "Who the certificate is for."),
         "valid_from" => nullable("string", "Start of validity.", format: "date-time"),
@@ -483,7 +496,13 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
   defp subject_identifier do
     object(
       %{
-        "type" => %{"type" => "string", "enum" => ["nip", "pesel", "fingerprint"]},
+        "type" =>
+          nullable(
+            "string",
+            "`nip`, `pesel` or `fingerprint`; a kind this release does not know arrives as " <>
+              "KSeF's own word.",
+            examples: ["nip", "pesel"]
+          ),
         "value" => %{"type" => "string"}
       },
       required: ["type", "value"]
@@ -541,6 +560,7 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
   defp nullable(type, description, opts \\ []) do
     %{"type" => [type, "null"], "description" => description}
     |> put_unless_nil("format", Keyword.get(opts, :format))
+    |> put_unless_nil("examples", Keyword.get(opts, :examples))
   end
 
   @spec put_unless_nil(map(), String.t(), term()) :: map()

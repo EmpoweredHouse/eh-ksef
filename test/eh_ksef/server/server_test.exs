@@ -148,6 +148,34 @@ defmodule EhKsef.ServerTest do
       assert {known["invoice_type"], unknown["invoice_type"]} == {"correction", "VatXyz"}
     end
 
+    test "renders a certificate status this release does not know as KSeF's own word",
+         %{opts: opts} do
+      stub_with(fn upstream ->
+        assert upstream.method == "POST"
+        assert upstream.request_path == "/v2/certificates/query"
+
+        Req.Test.json(upstream, %{
+          "certificates" => [
+            %{
+              "certificateSerialNumber" => "01",
+              "status" => "Suspended",
+              "type" => "Authentication",
+              "subjectIdentifier" => %{"type" => "Regon", "value" => "1"}
+            }
+          ],
+          "hasMore" => false
+        })
+      end)
+
+      conn = conn(:get, "/v1/certificates") |> authorized() |> call(opts)
+
+      assert conn.status == 200
+      assert %{"certificates" => [certificate]} = Jason.decode!(conn.resp_body)
+
+      assert {certificate["status"], certificate["type"], certificate["subject_identifier"]} ==
+               {"Suspended", "authentication", %{"type" => "Regon", "value" => "1"}}
+    end
+
     test "falls back to the default paging when the value is not a number", %{opts: opts} do
       # `String.to_integer/1` raised on this, which returned a 500 with no Problem
       # Details body.

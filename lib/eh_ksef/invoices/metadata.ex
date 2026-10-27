@@ -13,12 +13,20 @@ defmodule EhKsef.Invoices.Metadata do
   See [Pobieranie faktur](https://github.com/CIRFMF/ksef-api/blob/main/pobieranie-faktur/pobieranie-faktur.md).
   """
 
-  @typedoc "An identified party on the invoice."
+  @typedoc """
+  An identified party on the invoice.
+
+  `:identifier_type` is `:nip`, `:vat_ue`, `:other` or `:none`, or `{:unknown, word}` for
+  a kind this release does not know; `nil` only when KSeF sent none.
+  """
   @type party :: %{
-          identifier_type: atom() | nil,
+          identifier_type: identifier_type() | {:unknown, String.t()} | nil,
           identifier: String.t() | nil,
           name: String.t() | nil
         }
+
+  @typedoc "How a party on the invoice is identified."
+  @type identifier_type :: :nip | :vat_ue | :other | :none
 
   @typedoc "A kind of document KSeF records, as KSeF's `invoiceType` names it."
   @type invoice_type ::
@@ -42,7 +50,8 @@ defmodule EhKsef.Invoices.Metadata do
       is the cursor for incremental sync; see `EhKsef.Invoices.stream_metadata/3`.
     * `:invoice_hash` — SHA-256 of the invoice XML, Base64. Lets you verify a
       download without re-parsing it.
-    * `:invoicing_mode` — `:online` or `:offline`.
+    * `:invoicing_mode` — `:online` or `:offline`, or `{:unknown, word}` for a mode this
+      release does not know.
     * `:invoice_type` — the kind of document (`t:invoice_type/0`), or
       `{:unknown, code}` for one this release does not know: KSeF adds kinds, and a
       caller that keeps or files invoices must still see which one arrived.
@@ -61,7 +70,7 @@ defmodule EhKsef.Invoices.Metadata do
           gross_amount: Decimal.t() | nil,
           vat_amount: Decimal.t() | nil,
           currency: String.t() | nil,
-          invoicing_mode: :online | :offline | nil,
+          invoicing_mode: :online | :offline | {:unknown, String.t()} | nil,
           invoice_type: invoice_type() | {:unknown, String.t()} | nil,
           form_code: map() | nil,
           self_invoicing?: boolean(),
@@ -255,7 +264,7 @@ defmodule EhKsef.Invoices.Metadata do
     identifier = Map.get(value, "identifier") || %{}
 
     %{
-      identifier_type: Map.get(@identifier_types, identifier["type"]),
+      identifier_type: identifier_type(identifier["type"]),
       identifier: identifier["value"],
       name: value["name"]
     }
@@ -263,9 +272,16 @@ defmodule EhKsef.Invoices.Metadata do
 
   defp buyer(_value), do: nil
 
-  @spec invoicing_mode(term()) :: :online | :offline | nil
+  @spec identifier_type(term()) :: identifier_type() | {:unknown, String.t()} | nil
+  defp identifier_type(word) when is_binary(word),
+    do: Map.get(@identifier_types, word, {:unknown, word})
+
+  defp identifier_type(_word), do: nil
+
+  @spec invoicing_mode(term()) :: :online | :offline | {:unknown, String.t()} | nil
   defp invoicing_mode("Online"), do: :online
   defp invoicing_mode("Offline"), do: :offline
+  defp invoicing_mode(word) when is_binary(word), do: {:unknown, word}
   defp invoicing_mode(_value), do: nil
 
   # Amounts arrive as JSON numbers. Going through the string form keeps the exact

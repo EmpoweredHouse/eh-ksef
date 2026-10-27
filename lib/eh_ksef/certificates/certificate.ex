@@ -27,20 +27,30 @@ defmodule EhKsef.Certificates.Certificate do
   See [Certyfikaty KSeF](https://github.com/CIRFMF/ksef-api/blob/main/certyfikaty-KSeF.md).
   """
 
-  @typedoc "How the certificate's subject is identified."
-  @type subject_identifier :: %{type: :nip | :pesel | :fingerprint, value: String.t()}
+  @typedoc """
+  How the certificate's subject is identified: `:nip`, `:pesel` or `:fingerprint`, or
+  `{:unknown, word}` for a kind this release does not know.
+  """
+  @type subject_identifier :: %{
+          type: :nip | :pesel | :fingerprint | {:unknown, String.t()} | nil,
+          value: String.t()
+        }
 
   @typedoc """
   A certificate's metadata, and its DER when retrieved.
 
     * `:der` — the certificate itself, present only from `retrieve/3`.
-    * `:status` — `:active`, `:blocked`, `:revoked` or `:expired`.
+    * `:status` — `:active`, `:blocked`, `:revoked` or `:expired`, or `{:unknown, word}`
+      for a state this release does not know. Only `:active` means usable: a caller
+      deciding whether a certificate still works must not read an unknown state as an
+      absent one, and `nil` means only that KSeF sent none.
+    * `:type` — `:authentication` or `:offline`, or `{:unknown, word}` likewise.
   """
   @type t :: %__MODULE__{
           serial_number: EhKsef.Types.certificate_serial(),
           name: String.t() | nil,
-          type: EhKsef.Types.certificate_type() | nil,
-          status: EhKsef.Types.certificate_status() | nil,
+          type: EhKsef.Types.certificate_type() | {:unknown, String.t()} | nil,
+          status: EhKsef.Types.certificate_status() | {:unknown, String.t()} | nil,
           common_name: String.t() | nil,
           subject_identifier: subject_identifier() | nil,
           valid_from: DateTime.t() | nil,
@@ -102,8 +112,8 @@ defmodule EhKsef.Certificates.Certificate do
      %__MODULE__{
        serial_number: serial,
        name: body["name"],
-       type: Map.get(@types, body["type"]),
-       status: Map.get(@statuses, body["status"]),
+       type: word(@types, body["type"]),
+       status: word(@statuses, body["status"]),
        common_name: body["commonName"],
        subject_identifier: subject_identifier(body["subjectIdentifier"]),
        valid_from: EhKsef.Util.parse_datetime(body["validFrom"]),
@@ -215,7 +225,6 @@ defmodule EhKsef.Certificates.Certificate do
     with {:ok, decoded} <- decode(certificate), do: {:ok, X509.Certificate.to_pem(decoded)}
   end
 
-  @spec subject_identifier(term()) :: subject_identifier() | nil
   # `POST /certificates/retrieve` names its fields differently from
   # `POST /certificates/query` — `certificateName`/`certificateType` rather than
   # `name`/`type` — and dropping them left every retrieved certificate untyped.
@@ -224,14 +233,22 @@ defmodule EhKsef.Certificates.Certificate do
     %__MODULE__{
       serial_number: serial,
       name: body["certificateName"],
-      type: Map.get(@types, body["certificateType"])
+      type: word(@types, body["certificateType"])
     }
   end
 
+  @spec subject_identifier(term()) :: subject_identifier() | nil
   defp subject_identifier(%{"type" => type, "value" => value}),
-    do: %{type: Map.get(@identifier_types, type), value: value}
+    do: %{type: word(@identifier_types, type), value: value}
 
   defp subject_identifier(_value), do: nil
+
+  # A word KSeF adds arrives as `{:unknown, word}` rather than `nil`: a status dropped to
+  # `nil` reads as "no status", which a caller checking for `:blocked` or `:revoked` takes
+  # for a usable certificate.
+  @spec word(%{String.t() => atom()}, term()) :: atom() | {:unknown, String.t()} | nil
+  defp word(known, word) when is_binary(word), do: Map.get(known, word, {:unknown, word})
+  defp word(_known, _word), do: nil
 
   @doc """
   Maps a certificate type atom to the string KSeF uses.
