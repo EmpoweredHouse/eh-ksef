@@ -20,6 +20,21 @@ defmodule EhKsef.Invoices.Metadata do
           name: String.t() | nil
         }
 
+  @typedoc "A kind of document KSeF records, as KSeF's `invoiceType` names it."
+  @type invoice_type ::
+          :vat
+          | :advance
+          | :correction
+          | :settlement
+          | :simplified
+          | :advance_correction
+          | :settlement_correction
+          | :vat_pef
+          | :vat_pef_sp
+          | :correction_pef
+          | :vat_rr
+          | :correction_vat_rr
+
   @typedoc """
   One invoice's metadata.
 
@@ -28,6 +43,10 @@ defmodule EhKsef.Invoices.Metadata do
     * `:invoice_hash` — SHA-256 of the invoice XML, Base64. Lets you verify a
       download without re-parsing it.
     * `:invoicing_mode` — `:online` or `:offline`.
+    * `:invoice_type` — the kind of document (`t:invoice_type/0`), or
+      `{:unknown, code}` for one this release does not know: KSeF adds kinds, and a
+      caller that keeps or files invoices must still see which one arrived.
+      `invoice_type_code/1` gives KSeF's own word for either.
   """
   @type t :: %__MODULE__{
           ksef_number: EhKsef.Types.ksef_number(),
@@ -43,7 +62,7 @@ defmodule EhKsef.Invoices.Metadata do
           vat_amount: Decimal.t() | nil,
           currency: String.t() | nil,
           invoicing_mode: :online | :offline | nil,
-          invoice_type: atom() | nil,
+          invoice_type: invoice_type() | {:unknown, String.t()} | nil,
           form_code: map() | nil,
           self_invoicing?: boolean(),
           has_attachment?: boolean(),
@@ -74,20 +93,24 @@ defmodule EhKsef.Invoices.Metadata do
     has_attachment?: false
   ]
 
-  @invoice_types %{
-    "Vat" => :vat,
-    "Zal" => :advance,
-    "Kor" => :correction,
-    "Roz" => :settlement,
-    "Upr" => :simplified,
-    "KorZal" => :advance_correction,
-    "KorRoz" => :settlement_correction,
-    "VatPef" => :vat_pef,
-    "VatPefSp" => :vat_pef_sp,
-    "KorPef" => :correction_pef,
-    "VatRr" => :vat_rr,
-    "KorVatRr" => :correction_vat_rr
+  # KSeF's `invoiceType`, the one list both decoding here and `EhKsef.Invoices.Query`'s
+  # filter read.
+  @invoice_type_codes %{
+    vat: "Vat",
+    advance: "Zal",
+    correction: "Kor",
+    settlement: "Roz",
+    simplified: "Upr",
+    advance_correction: "KorZal",
+    settlement_correction: "KorRoz",
+    vat_pef: "VatPef",
+    vat_pef_sp: "VatPefSp",
+    correction_pef: "KorPef",
+    vat_rr: "VatRr",
+    correction_vat_rr: "KorVatRr"
   }
+
+  @invoice_types Map.new(@invoice_type_codes, fn {type, code} -> {code, type} end)
 
   @identifier_types %{"Nip" => :nip, "VatUe" => :vat_ue, "Other" => :other, "None" => :none}
 
@@ -130,7 +153,7 @@ defmodule EhKsef.Invoices.Metadata do
        vat_amount: decimal(body["vatAmount"]),
        currency: body["currency"],
        invoicing_mode: invoicing_mode(body["invoicingMode"]),
-       invoice_type: Map.get(@invoice_types, body["invoiceType"]),
+       invoice_type: invoice_type(body["invoiceType"]),
        form_code: body["formCode"],
        self_invoicing?: body["isSelfInvoicing"] == true,
        has_attachment?: body["hasAttachment"] == true,
@@ -141,6 +164,34 @@ defmodule EhKsef.Invoices.Metadata do
 
   def from_api(body),
     do: {:error, EhKsef.Error.new(:api, "an invoice entry has no `ksefNumber`", raw: body)}
+
+  @doc """
+  KSeF's own word for the invoice's kind, `"Vat"`, `"Kor"`…, a kind this release does not
+  know included; `nil` when KSeF gave none. What a caller keeps when it records KSeF's
+  answer as KSeF wrote it.
+
+  ## Examples
+
+      iex> EhKsef.Invoices.Metadata.invoice_type_code(%EhKsef.Invoices.Metadata{ksef_number: "x", invoice_type: :advance_correction})
+      "KorZal"
+
+      iex> EhKsef.Invoices.Metadata.invoice_type_code(%EhKsef.Invoices.Metadata{ksef_number: "x", invoice_type: {:unknown, "VatXyz"}})
+      "VatXyz"
+  """
+  @spec invoice_type_code(t()) :: String.t() | nil
+  def invoice_type_code(%__MODULE__{invoice_type: {:unknown, code}}), do: code
+  def invoice_type_code(%__MODULE__{invoice_type: type}), do: Map.get(@invoice_type_codes, type)
+
+  @doc """
+  Every kind of invoice this release knows, with KSeF's word for it.
+
+  ## Examples
+
+      iex> EhKsef.Invoices.Metadata.invoice_type_codes()[:correction]
+      "Kor"
+  """
+  @spec invoice_type_codes() :: %{invoice_type() => String.t()}
+  def invoice_type_codes, do: @invoice_type_codes
 
   @doc """
   Whether this is a correction of another invoice.
@@ -165,6 +216,14 @@ defmodule EhKsef.Invoices.Metadata do
       ]
 
   # --- Private --------------------------------------------------------------
+
+  # An unknown kind arrives as KSeF's word rather than `nil`: an invoice whose kind was
+  # dropped looks like one KSeF never typed.
+  @spec invoice_type(term()) :: invoice_type() | {:unknown, String.t()} | nil
+  defp invoice_type(code) when is_binary(code),
+    do: Map.get(@invoice_types, code, {:unknown, code})
+
+  defp invoice_type(_code), do: nil
 
   @spec seller(term()) :: party() | nil
   defp seller(%{} = value),

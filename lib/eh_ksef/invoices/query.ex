@@ -84,20 +84,7 @@ defmodule EhKsef.Invoices.Query do
 
   @form_types %{fa: "FA", pef: "PEF", fa_rr: "FA_RR"}
 
-  @invoice_types %{
-    vat: "Vat",
-    advance: "Zal",
-    correction: "Kor",
-    settlement: "Roz",
-    simplified: "Upr",
-    advance_correction: "KorZal",
-    settlement_correction: "KorRoz",
-    vat_pef: "VatPef",
-    vat_pef_sp: "VatPefSp",
-    correction_pef: "KorPef",
-    vat_rr: "VatRr",
-    correction_vat_rr: "KorVatRr"
-  }
+  @invoice_types EhKsef.Invoices.Metadata.invoice_type_codes()
 
   @schema [
     subject_type: [

@@ -118,6 +118,36 @@ defmodule EhKsef.ServerTest do
       assert invoice["ksef_number"] == "5265877635-20260901-01ABCDEF1234-7A"
     end
 
+    test "renders an invoice type this release does not know as KSeF's own word",
+         %{opts: opts} do
+      stub_with(fn upstream ->
+        Req.Test.json(upstream, %{
+          "invoices" => [
+            %{"ksefNumber" => "5265877635-20260901-01ABCDEF1234-7A", "invoiceType" => "Kor"},
+            %{"ksefNumber" => "5265877635-20260901-01ABCDEF1234-7B", "invoiceType" => "VatXyz"}
+          ],
+          "hasMore" => false,
+          "isTruncated" => false
+        })
+      end)
+
+      body =
+        Jason.encode!(%{
+          "subject_type" => "subject2",
+          "date_range" => %{"date_type" => "permanent_storage", "from" => "2026-08-01T00:00:00Z"}
+        })
+
+      conn =
+        conn(:post, "/v1/invoices/query", body)
+        |> Conn.put_req_header("content-type", "application/json")
+        |> authorized()
+        |> call(opts)
+
+      assert conn.status == 200
+      assert %{"invoices" => [known, unknown]} = Jason.decode!(conn.resp_body)
+      assert {known["invoice_type"], unknown["invoice_type"]} == {"correction", "VatXyz"}
+    end
+
     test "falls back to the default paging when the value is not a number", %{opts: opts} do
       # `String.to_integer/1` raised on this, which returned a 500 with no Problem
       # Details body.

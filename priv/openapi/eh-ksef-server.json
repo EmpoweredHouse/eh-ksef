@@ -622,7 +622,7 @@
             ]
           },
           "invoice_type": {
-            "description": "Document type, e.g. `vat`, `correction`, `advance`.",
+            "description": "Document type, e.g. `vat`, `correction`, `advance`; a type this release does not know arrives as KSeF's own word, e.g. `VatXyz`.",
             "type": [
               "string",
               "null"

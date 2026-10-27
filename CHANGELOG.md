@@ -4,6 +4,23 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- `EhKsef.Invoices.Metadata`'s `:invoice_type` is `{:unknown, code}` for a kind of invoice this
+  release does not know, where it was `nil`, so an invoice of a kind KSeF added since is no
+  longer indistinguishable from one KSeF gave no kind ([#11](https://github.com/EmpoweredHouse/eh-ksef/issues/11)).
+  A caller matching `nil` for "no kind" still gets `nil` only when KSeF sent none. The service
+  renders such a kind as KSeF's own word.
+
+### Added
+
+- `EhKsef.Invoices.Metadata.invoice_type_code/1` gives KSeF's own word for an invoice's kind
+  (`"Vat"`, `"KorZal"`, or an unknown kind's), for a caller that records KSeF's answer as KSeF
+  wrote it, and `invoice_type_codes/0` every kind this release knows. `EhKsef.Invoices.Query`'s
+  `:invoice_types` filter reads the same list.
+
 ## [0.1.1] — 2026-10-24
 
 ### Fixed

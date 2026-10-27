@@ -276,7 +276,11 @@ defmodule EhKsef.Server.OpenAPI.Schemas do
           "description" => "Whether the invoice was issued online or in offline mode."
         },
         "invoice_type" =>
-          nullable("string", "Document type, e.g. `vat`, `correction`, `advance`."),
+          nullable(
+            "string",
+            "Document type, e.g. `vat`, `correction`, `advance`; a type this release does " <>
+              "not know arrives as KSeF's own word, e.g. `VatXyz`."
+          ),
         "form_code" => nullable_ref("FormCode", "The schema the invoice was issued under."),
         "self_invoicing" => %{"type" => "boolean"},
         "has_attachment" => %{"type" => "boolean"},
