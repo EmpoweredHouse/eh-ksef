@@ -28,6 +28,10 @@ defmodule EhKsef.Server.JSON do
 
   def normalize(%_struct{} = struct), do: struct |> Map.from_struct() |> normalize()
 
+  # A value this release does not know, as KSeF wrote it: a tuple is not JSON, and the
+  # word is what a caller of the service can act on.
+  def normalize({:unknown, wire}) when is_binary(wire), do: wire
+
   def normalize(%{} = map),
     do: Map.new(map, fn {key, value} -> {key(key), normalize(value)} end)
 

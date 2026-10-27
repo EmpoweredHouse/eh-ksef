@@ -132,6 +132,47 @@ defmodule EhKsef.InvoicesTest do
     end
   end
 
+  describe "Metadata.from_api/1's invoice type" do
+    test "keeps a type this release does not know as KSeF's own word, and its code" do
+      {:ok, known} = Invoices.Metadata.from_api(%{"ksefNumber" => "a", "invoiceType" => "KorZal"})
+
+      {:ok, unknown} =
+        Invoices.Metadata.from_api(%{"ksefNumber" => "b", "invoiceType" => "VatXyz"})
+
+      {:ok, absent} = Invoices.Metadata.from_api(%{"ksefNumber" => "c"})
+
+      assert {known.invoice_type, unknown.invoice_type, absent.invoice_type} ==
+               {:advance_correction, {:unknown, "VatXyz"}, nil}
+
+      assert Enum.map([known, unknown, absent], &Invoices.Metadata.invoice_type_code/1) ==
+               ["KorZal", "VatXyz", nil]
+
+      refute Invoices.Metadata.correction?(unknown)
+      assert Invoices.Metadata.correction?(%{unknown | hash_of_corrected_invoice: "aGFzaA=="})
+    end
+
+    test "knows every kind KSeF's API declares, and the query's filter sends each" do
+      declared =
+        "priv/openapi/ksef-v2.json"
+        |> File.read!()
+        |> Jason.decode!()
+        |> get_in(["components", "schemas", "InvoiceType", "enum"])
+
+      assert Enum.sort(Map.values(Invoices.Metadata.invoice_type_codes())) == Enum.sort(declared)
+
+      for {type, code} <- Invoices.Metadata.invoice_type_codes() do
+        filters =
+          Query.new(
+            subject_type: :buyer,
+            date_from: ~U[2026-08-01 00:00:00Z],
+            invoice_types: [type]
+          )
+
+        assert %{"invoiceTypes" => [^code]} = Query.to_params(filters)
+      end
+    end
+  end
+
   describe "query_metadata/4" do
     test "sends paging and the filter body", ctx do
       test_pid = self()

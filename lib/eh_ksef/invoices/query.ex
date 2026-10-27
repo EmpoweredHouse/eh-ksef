@@ -84,20 +84,7 @@ defmodule EhKsef.Invoices.Query do
 
   @form_types %{fa: "FA", pef: "PEF", fa_rr: "FA_RR"}
 
-  @invoice_types %{
-    vat: "Vat",
-    advance: "Zal",
-    correction: "Kor",
-    settlement: "Roz",
-    simplified: "Upr",
-    advance_correction: "KorZal",
-    settlement_correction: "KorRoz",
-    vat_pef: "VatPef",
-    vat_pef_sp: "VatPefSp",
-    correction_pef: "KorPef",
-    vat_rr: "VatRr",
-    correction_vat_rr: "KorVatRr"
-  }
+  @invoice_types EhKsef.Invoices.Metadata.invoice_type_codes()
 
   @schema [
     subject_type: [
@@ -161,8 +148,8 @@ defmodule EhKsef.Invoices.Query do
     invoice_types: [
       type: {:list, {:in, Map.keys(@invoice_types)}},
       doc:
-        "Document types, e.g. `[:vat, :correction]`. See the module documentation for the " <>
-          "full list."
+        "Document types, e.g. `[:vat, :correction]`: every kind " <>
+          "`EhKsef.Invoices.Metadata.invoice_type_codes/0` lists."
     ],
     has_attachment: [type: :boolean, doc: "Restrict to invoices with (or without) an attachment."]
   ]
