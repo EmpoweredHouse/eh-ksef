@@ -166,21 +166,30 @@ defmodule EhKsef.Invoices.Metadata do
     do: {:error, EhKsef.Error.new(:api, "an invoice entry has no `ksefNumber`", raw: body)}
 
   @doc """
-  KSeF's own word for the invoice's kind, `"Vat"`, `"Kor"`…, a kind this release does not
-  know included; `nil` when KSeF gave none. What a caller keeps when it records KSeF's
-  answer as KSeF wrote it.
+  KSeF's own word for an invoice's kind, `"Vat"`, `"Kor"`…, a kind this release does not
+  know included; `nil` when KSeF gave none. Takes the metadata or its `:invoice_type`. What a
+  caller keeps when it records KSeF's answer as KSeF wrote it.
 
   ## Examples
 
-      iex> EhKsef.Invoices.Metadata.invoice_type_code(%EhKsef.Invoices.Metadata{ksef_number: "x", invoice_type: :advance_correction})
+      iex> EhKsef.Invoices.Metadata.invoice_type_code(:advance_correction)
       "KorZal"
 
-      iex> EhKsef.Invoices.Metadata.invoice_type_code(%EhKsef.Invoices.Metadata{ksef_number: "x", invoice_type: {:unknown, "VatXyz"}})
+      iex> EhKsef.Invoices.Metadata.invoice_type_code({:unknown, "VatXyz"})
       "VatXyz"
+
+      iex> {:ok, metadata} = EhKsef.Invoices.Metadata.from_api(%{"ksefNumber" => "x", "invoiceType" => "Vat"})
+      iex> EhKsef.Invoices.Metadata.invoice_type_code(metadata)
+      "Vat"
   """
-  @spec invoice_type_code(t()) :: String.t() | nil
-  def invoice_type_code(%__MODULE__{invoice_type: {:unknown, code}}), do: code
-  def invoice_type_code(%__MODULE__{invoice_type: type}), do: Map.get(@invoice_type_codes, type)
+  @spec invoice_type_code(t() | invoice_type() | {:unknown, String.t()} | nil) ::
+          String.t() | nil
+  def invoice_type_code(%__MODULE__{invoice_type: type}), do: invoice_type_code(type)
+  def invoice_type_code({:unknown, code}) when is_binary(code), do: code
+  def invoice_type_code(nil), do: nil
+
+  def invoice_type_code(type) when is_map_key(@invoice_type_codes, type),
+    do: Map.fetch!(@invoice_type_codes, type)
 
   @doc """
   Every kind of invoice this release knows, with KSeF's word for it.

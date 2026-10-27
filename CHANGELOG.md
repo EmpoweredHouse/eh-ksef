@@ -8,11 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- `EhKsef.Invoices.Metadata`'s `:invoice_type` is `{:unknown, code}` for a kind of invoice this
-  release does not know, where it was `nil`, so an invoice of a kind KSeF added since is no
-  longer indistinguishable from one KSeF gave no kind ([#11](https://github.com/EmpoweredHouse/eh-ksef/issues/11)).
-  A caller matching `nil` for "no kind" still gets `nil` only when KSeF sent none. The service
-  renders such a kind as KSeF's own word.
+- **Breaking:** `EhKsef.Invoices.Metadata`'s `:invoice_type` is `{:unknown, code}` for a kind
+  of invoice this release does not know, where it was `nil`, so an invoice of a kind KSeF added
+  since is no longer indistinguishable from one KSeF gave no kind
+  ([#11](https://github.com/EmpoweredHouse/eh-ksef/issues/11)).
+  `nil` now means only that KSeF sent none. A caller that assumed an atom (`Atom.to_string/1`,
+  a map of labels) matches `{:unknown, code}` too, or reads `invoice_type_code/1`. The next
+  release is therefore 0.2.0. The service renders such a kind as KSeF's own word, as it renders
+  any `{:unknown, word}` it serves.
 
 ### Added
 

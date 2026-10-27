@@ -148,8 +148,8 @@ defmodule EhKsef.Invoices.Query do
     invoice_types: [
       type: {:list, {:in, Map.keys(@invoice_types)}},
       doc:
-        "Document types, e.g. `[:vat, :correction]`. See the module documentation for the " <>
-          "full list."
+        "Document types, e.g. `[:vat, :correction]`: every kind " <>
+          "`EhKsef.Invoices.Metadata.invoice_type_codes/0` lists."
     ],
     has_attachment: [type: :boolean, doc: "Restrict to invoices with (or without) an attachment."]
   ]
