@@ -20,7 +20,9 @@ All notable changes to this project are documented here. The format follows
     (a bare `:unknown` before, which lost the word), and `:permissions`, which dropped an
     unknown permission from the list and now keeps it.
 
-  A caller matching only atoms matches `{:unknown, word}` too. The service renders such a
+  An atom-only pattern does not match `{:unknown, word}`, so a `case` over these fields with no
+  tuple or catch-all clause now raises `CaseClauseError` on a word KSeF adds. Add a
+  `{:unknown, word}` clause (or a catch-all) wherever you match them. The service renders such a
   value as KSeF's word, and its description no longer enumerates these fields.
 - `EhKsef.Auth.SessionInfo`'s `:method` is `nil` when KSeF sent none, where it was
   `{:unknown, ""}`.
@@ -30,7 +32,8 @@ All notable changes to this project are documented here. The format follows
   since is no longer indistinguishable from one KSeF gave no kind
   ([#11](https://github.com/EmpoweredHouse/eh-ksef/issues/11)).
   `nil` now means only that KSeF sent none. A caller that assumed an atom (`Atom.to_string/1`,
-  a map of labels) matches `{:unknown, code}` too, or reads `invoice_type_code/1`. The service
+  a map of labels, a `case` with only atom clauses) fails on `{:unknown, code}`: add a tuple or
+  catch-all clause, or read `invoice_type_code/1`, which gives KSeF's word for either. The service
   renders such a kind as KSeF's own word, as it renders any `{:unknown, word}` it serves.
 
 ### Added
