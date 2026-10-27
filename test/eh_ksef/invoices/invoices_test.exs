@@ -578,6 +578,230 @@ defmodule EhKsef.InvoicesTest do
     end
   end
 
+  describe "a read longer than the access token" do
+    # KSeF's access token lasts minutes; a first sync under its request limits lasts
+    # hours. A 401 partway through must not end the read as a refused credential.
+
+    setup do
+      now = DateTime.utc_now()
+
+      session = %EhKsef.Session{
+        access_token: "old-access",
+        access_token_valid_until: DateTime.add(now, 3600),
+        refresh_token: "refresh",
+        refresh_token_valid_until: DateTime.add(now, 7 * 86_400)
+      }
+
+      {:ok,
+       session: session, expiring: %{session | access_token_valid_until: DateTime.add(now, 10)}}
+    end
+
+    # Answers KSeF's way: a refresh mints "new-access", and `reads` decides what a read
+    # sent with a given token gets. Every request is reported to the test, in order.
+    defp stub_ksef(reads) do
+      test_pid = self()
+
+      stub_with(fn conn ->
+        ["Bearer " <> token] = Conn.get_req_header(conn, "authorization")
+        send(test_pid, {:sent, conn.method, conn.request_path, token})
+
+        case conn.request_path do
+          "/v2/auth/token/refresh" ->
+            Req.Test.json(conn, %{
+              "accessToken" => %{
+                "token" => "new-access",
+                "validUntil" => DateTime.to_iso8601(DateTime.add(DateTime.utc_now(), 900))
+              }
+            })
+
+          _read ->
+            reads.(conn, token)
+        end
+      end)
+    end
+
+    defp unauthorized(conn),
+      do: conn |> Conn.put_status(401) |> Req.Test.json(%{"title" => "Unauthorized"})
+
+    defp metadata_page(conn, offset) do
+      Req.Test.json(conn, %{
+        "invoices" => [invoice("inv-#{offset}", ~U[2026-08-05 10:00:00Z])],
+        "hasMore" => offset == 0,
+        "isTruncated" => false
+      })
+    end
+
+    defp offset(conn),
+      do:
+        conn.query_string |> URI.decode_query() |> Map.fetch!("pageOffset") |> String.to_integer()
+
+    defp sent do
+      receive do
+        {:sent, method, path, token} -> [{method, path, token} | sent()]
+      after
+        0 -> []
+      end
+    end
+
+    test "the stream refreshes a token about to expire, and keeps the new one", ctx do
+      stub_ksef(fn conn, "new-access" -> metadata_page(conn, offset(conn)) end)
+
+      numbers =
+        ctx.config
+        |> Invoices.stream_metadata(ctx.expiring, ctx.filters)
+        |> Enum.map(& &1.ksef_number)
+
+      assert numbers == ["inv-0", "inv-1"]
+
+      assert sent() == [
+               {"POST", "/v2/auth/token/refresh", "refresh"},
+               {"POST", "/v2/invoices/query/metadata", "new-access"},
+               {"POST", "/v2/invoices/query/metadata", "new-access"}
+             ]
+    end
+
+    test "the stream refreshes after a 401 and sends that page again", ctx do
+      stub_ksef(fn
+        conn, "old-access" ->
+          if offset(conn) == 0, do: metadata_page(conn, 0), else: unauthorized(conn)
+
+        conn, "new-access" ->
+          metadata_page(conn, offset(conn))
+      end)
+
+      numbers =
+        ctx.config
+        |> Invoices.stream_metadata(ctx.session, ctx.filters)
+        |> Enum.map(& &1.ksef_number)
+
+      assert numbers == ["inv-0", "inv-1"]
+
+      assert sent() == [
+               {"POST", "/v2/invoices/query/metadata", "old-access"},
+               {"POST", "/v2/invoices/query/metadata", "old-access"},
+               {"POST", "/v2/auth/token/refresh", "refresh"},
+               {"POST", "/v2/invoices/query/metadata", "new-access"}
+             ]
+    end
+
+    test "a 401 the refresh does not cure is raised, after one refresh", ctx do
+      stub_ksef(fn conn, _token -> unauthorized(conn) end)
+
+      error =
+        assert_raise EhKsef.Error, fn ->
+          ctx.config |> Invoices.stream_metadata(ctx.session, ctx.filters) |> Enum.to_list()
+        end
+
+      assert EhKsef.Error.reauth_required?(error)
+
+      assert Enum.map(sent(), &elem(&1, 2)) == ["old-access", "refresh", "new-access"]
+    end
+
+    test "a token refreshed just before the page is not refreshed again on its 401", ctx do
+      stub_ksef(fn conn, _token -> unauthorized(conn) end)
+
+      assert {:error, %EhKsef.Error{kind: :unauthorized}} =
+               Invoices.get(ctx.config, ctx.expiring, "5265877635-20260901-01ABCDEF1234-7A")
+
+      assert Enum.map(sent(), &elem(&1, 2)) == ["refresh", "new-access"]
+    end
+
+    test "a refused refresh is the error the caller sees", ctx do
+      test_pid = self()
+
+      stub_with(fn conn ->
+        send(test_pid, {:sent, conn.method, conn.request_path, nil})
+
+        case conn.request_path do
+          "/v2/auth/token/refresh" ->
+            conn
+            |> Conn.put_status(400)
+            |> Req.Test.json(%{
+              "exception" => %{
+                "exceptionDetailList" => [
+                  %{"exceptionCode" => 21_301, "exceptionDescription" => "Brak autoryzacji."}
+                ]
+              }
+            })
+
+          _read ->
+            unauthorized(conn)
+        end
+      end)
+
+      assert {:error, %EhKsef.Error{} = error} =
+               Invoices.get(ctx.config, ctx.session, "5265877635-20260901-01ABCDEF1234-7A")
+
+      assert error.status == 400
+      # Sent once: a refresh spends authentication state, so it is never retried.
+      assert Enum.map(sent(), &elem(&1, 1)) == [
+               "/v2/invoices/ksef/5265877635-20260901-01ABCDEF1234-7A",
+               "/v2/auth/token/refresh"
+             ]
+    end
+
+    test "a failed refresh does not stop a token that has not yet expired", ctx do
+      test_pid = self()
+      xml = "<Faktura/>"
+
+      stub_with(fn conn ->
+        ["Bearer " <> token] = Conn.get_req_header(conn, "authorization")
+        send(test_pid, {:sent, conn.method, conn.request_path, token})
+
+        case conn.request_path do
+          "/v2/auth/token/refresh" ->
+            conn |> Conn.put_status(503) |> Req.Test.json(%{})
+
+          _read ->
+            conn |> Conn.put_resp_content_type("application/xml") |> Conn.send_resp(200, xml)
+        end
+      end)
+
+      assert {:ok, ^xml} = Invoices.get(ctx.config, ctx.expiring, "ksef-number")
+      assert Enum.map(sent(), &elem(&1, 2)) == ["refresh", "old-access"]
+    end
+
+    test "get/3 refreshes after a 401 and downloads again", ctx do
+      xml = "<Faktura/>"
+
+      stub_ksef(fn
+        conn, "old-access" ->
+          unauthorized(conn)
+
+        conn, "new-access" ->
+          conn |> Conn.put_resp_content_type("application/xml") |> Conn.send_resp(200, xml)
+      end)
+
+      assert {:ok, ^xml} = Invoices.get(ctx.config, ctx.session, "ksef-number")
+
+      assert sent() == [
+               {"GET", "/v2/invoices/ksef/ksef-number", "old-access"},
+               {"POST", "/v2/auth/token/refresh", "refresh"},
+               {"GET", "/v2/invoices/ksef/ksef-number", "new-access"}
+             ]
+    end
+
+    test "a session without a refresh token is used as given, and its 401 returned", ctx do
+      stub_ksef(fn conn, _token -> unauthorized(conn) end)
+      session = %{ctx.expiring | refresh_token: nil}
+
+      assert {:error, %EhKsef.Error{kind: :unauthorized}} =
+               Invoices.get(ctx.config, session, "ksef-number")
+
+      assert sent() == [{"GET", "/v2/invoices/ksef/ksef-number", "old-access"}]
+    end
+
+    test "a refresh token past its life is not spent", ctx do
+      stub_ksef(fn conn, _token -> unauthorized(conn) end)
+      session = %{ctx.expiring | refresh_token_valid_until: DateTime.add(DateTime.utc_now(), -1)}
+
+      assert {:error, %EhKsef.Error{kind: :unauthorized}} =
+               Invoices.get(ctx.config, session, "ksef-number")
+
+      assert sent() == [{"GET", "/v2/invoices/ksef/ksef-number", "old-access"}]
+    end
+  end
+
   describe "get/3" do
     test "returns the invoice XML untouched", ctx do
       xml = ~s(<?xml version="1.0"?><Faktura><P_1>2026-09-01</P_1></Faktura>)

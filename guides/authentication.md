@@ -78,6 +78,11 @@ A refresh rejected with 401 or 403 means the permission behind the session was
 withdrawn. Retrying cannot help; authenticate again. `EhKsef.Error.reauth_required?/1`
 tells them apart.
 
+The access token lasts minutes (its `exp`), the refresh token up to seven days, and the
+refresh token may be spent any number of times. `EhKsef.Invoices.stream_metadata/4` and
+`EhKsef.Invoices.get/3` refresh for you when the token is about to expire, or after a
+401, so a long read needs nothing from you. Other calls use the session as given.
+
 KSeF caps concurrent sessions per context, so revoke what you finish with:
 
 ```elixir

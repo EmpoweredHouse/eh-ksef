@@ -29,7 +29,7 @@ config
 
 ```elixir
 def deps do
-  [{:eh_ksef, "~> 0.1"}]
+  [{:eh_ksef, "~> 0.2"}]
 end
 ```
 
