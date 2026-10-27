@@ -287,7 +287,7 @@ defmodule EhKsef.Invoice.Parser do
 
     payment = %Payment{
       status: payment_status(document),
-      paid_on: date(platnosc_text(document, "DataZaplaty")),
+      paid_on: paid_on(document),
       method: payment_method(document),
       method_description: presence(platnosc_text(document, "OpisPlatnosci")),
       due_date:
@@ -311,33 +311,70 @@ defmodule EhKsef.Invoice.Parser do
     xpath(document, ~x"//*[local-name()='Platnosc']/*[local-name()='#{element}'][1]/text()"s)
   end
 
-  @spec payment_status(term()) :: :paid | :partially_paid | nil
+  # FA types these codes as integers, so `06` or ` 6 ` is the same code as `6`.
+  @spec code(String.t()) :: integer() | String.t() | nil
+  defp code(""), do: nil
+
+  defp code(raw) do
+    case raw |> String.trim() |> Integer.parse() do
+      {code, ""} -> code
+      _not_an_integer -> String.trim(raw)
+    end
+  end
+
+  @spec payment_status(term()) :: :paid | :partially_paid | {:unknown, String.t()} | nil
   defp payment_status(document) do
-    case {platnosc_text(document, "Zaplacono"),
-          platnosc_text(document, "ZnacznikZaplatyCzesciowej")} do
-      {"1", _partial} -> :paid
-      {_paid, "1"} -> :partially_paid
-      {_paid, "2"} -> :paid
-      _none -> nil
+    paid = platnosc_text(document, "Zaplacono")
+    partial = platnosc_text(document, "ZnacznikZaplatyCzesciowej")
+
+    case {code(paid), code(partial)} do
+      {1, _partial} -> :paid
+      {nil, 1} -> :partially_paid
+      {nil, 2} -> :paid
+      {nil, nil} -> nil
+      {nil, _unknown} -> {:unknown, String.trim(partial)}
+      {_unknown, _partial} -> {:unknown, String.trim(paid)}
+    end
+  end
+
+  # The day it was paid; paid in parts, the latest part's, the last being the one that settles it.
+  @spec paid_on(term()) :: Date.t() | nil
+  defp paid_on(document) do
+    case date(platnosc_text(document, "DataZaplaty")) do
+      nil ->
+        document
+        |> xpath(
+          ~x"//*[local-name()='Platnosc']/*[local-name()='ZaplataCzesciowa']/*[local-name()='DataZaplatyCzesciowej']/text()"ls
+        )
+        |> Enum.map(&date/1)
+        |> Enum.reject(&is_nil/1)
+        |> Enum.max(Date, fn -> nil end)
+
+      day ->
+        day
     end
   end
 
   @payment_methods %{
-    "1" => :cash,
-    "2" => :card,
-    "3" => :voucher,
-    "4" => :cheque,
-    "5" => :credit,
-    "6" => :transfer,
-    "7" => :mobile
+    1 => :cash,
+    2 => :card,
+    3 => :voucher,
+    4 => :cheque,
+    5 => :credit,
+    6 => :transfer,
+    7 => :mobile
   }
 
   @spec payment_method(term()) :: Payment.method() | nil
   defp payment_method(document) do
-    case {platnosc_text(document, "FormaPlatnosci"), platnosc_text(document, "PlatnoscInna")} do
-      {"", "1"} -> :other
-      {"", _other} -> nil
-      {code, _other} -> Map.get(@payment_methods, code, {:unknown, code})
+    method = platnosc_text(document, "FormaPlatnosci")
+    other = platnosc_text(document, "PlatnoscInna")
+
+    case {code(method), code(other)} do
+      {nil, nil} -> nil
+      {nil, 1} -> :other
+      {nil, _unknown} -> {:unknown, String.trim(other)}
+      {code, _other} -> Map.get(@payment_methods, code, {:unknown, String.trim(method)})
     end
   end
 
@@ -355,7 +392,7 @@ defmodule EhKsef.Invoice.Parser do
         quantity: decimal(node_text(node, "P_8B")),
         unit_price: decimal(node_text(node, "P_9A")),
         net_amount: decimal(node_text(node, "P_11")),
-        unit_price_gross: decimal(node_text(node, "P_9B")),
+        gross_unit_price: decimal(node_text(node, "P_9B")),
         gross_amount: decimal(node_text(node, "P_11A")),
         vat_rate: decimal(rate),
         vat_rate_code: rate

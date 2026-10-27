@@ -62,7 +62,7 @@ defmodule EhKsef.Invoice.ParserTest do
       invoice = Parser.parse!(fixture("fa3_gross_paid.xml"))
 
       assert [first, second] = invoice.lines
-      assert first.unit_price_gross == Decimal.new("419.9900")
+      assert first.gross_unit_price == Decimal.new("419.9900")
       assert first.gross_amount == Decimal.new("419.99")
       assert {first.unit_price, first.net_amount} == {nil, nil}
       assert second.gross_amount == Decimal.new("1.99")
@@ -95,6 +95,31 @@ defmodule EhKsef.Invoice.ParserTest do
 
       assert payment.status == :paid
       assert payment.method == {:unknown, "9"}
+    end
+
+    test "paid in full in parts: paid, on the day of the last part" do
+      xml =
+        ~s(<Faktura><Fa><Platnosc><ZnacznikZaplatyCzesciowej>2</ZnacznikZaplatyCzesciowej>) <>
+          ~s(<ZaplataCzesciowa><KwotaZaplatyCzesciowej>10</KwotaZaplatyCzesciowej><DataZaplatyCzesciowej>2026-09-02</DataZaplatyCzesciowej></ZaplataCzesciowa>) <>
+          ~s(<ZaplataCzesciowa><KwotaZaplatyCzesciowej>5</KwotaZaplatyCzesciowej><DataZaplatyCzesciowej>2026-09-20</DataZaplatyCzesciowej></ZaplataCzesciowa>) <>
+          ~s(<FormaPlatnosci> 06 </FormaPlatnosci></Platnosc></Fa></Faktura>)
+
+      payment = Parser.parse!(xml).payment
+
+      assert payment.status == :paid
+      assert payment.paid_on == ~D[2026-09-20]
+      # FA types the code as an integer, so a padded one is the same code.
+      assert payment.method == :transfer
+    end
+
+    test "a payment code this release does not know is kept, never read as nothing" do
+      xml =
+        ~s(<Faktura><Fa><Platnosc><Zaplacono>2</Zaplacono><PlatnoscInna>3</PlatnoscInna></Platnosc></Fa></Faktura>)
+
+      payment = Parser.parse!(xml).payment
+
+      assert payment.status == {:unknown, "2"}
+      assert payment.method == {:unknown, "3"}
     end
 
     test "an invoice that says nothing of payment has no status", %{invoice: invoice} do
