@@ -100,8 +100,8 @@ defmodule EhKsef.Invoice.ParserTest do
     test "paid in full in parts: paid, on the day of the last part" do
       xml =
         ~s(<Faktura><Fa><Platnosc><ZnacznikZaplatyCzesciowej>2</ZnacznikZaplatyCzesciowej>) <>
-          ~s(<ZaplataCzesciowa><KwotaZaplatyCzesciowej>10</KwotaZaplatyCzesciowej><DataZaplatyCzesciowej>2026-09-02</DataZaplatyCzesciowej></ZaplataCzesciowa>) <>
           ~s(<ZaplataCzesciowa><KwotaZaplatyCzesciowej>5</KwotaZaplatyCzesciowej><DataZaplatyCzesciowej>2026-09-20</DataZaplatyCzesciowej></ZaplataCzesciowa>) <>
+          ~s(<ZaplataCzesciowa><KwotaZaplatyCzesciowej>10</KwotaZaplatyCzesciowej><DataZaplatyCzesciowej>2026-09-02</DataZaplatyCzesciowej></ZaplataCzesciowa>) <>
           ~s(<FormaPlatnosci> 06 </FormaPlatnosci></Platnosc></Fa></Faktura>)
 
       payment = Parser.parse!(xml).payment
