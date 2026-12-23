@@ -464,9 +464,8 @@ defmodule EhKsef.Invoice.Builder do
 
   # A document can name schemas of its own in `xsi:schemaLocation`, and `:xmerl_xsd` reads
   # them where the caller's schema leaves an element open. The caller's schema alone counts.
-  @spec refuse_schema(term(), term()) :: no_return()
-  defp refuse_schema(_location, _state),
-    do: raise(ArgumentError, "it names a schema of its own, which is not read")
+  @spec refuse_schema(term(), term()) :: {:error, :schema_of_the_document, term()}
+  defp refuse_schema(_location, state), do: {:error, :schema_of_the_document, state}
 
   @spec schema_error(term()) :: EhKsef.Error.t()
   defp schema_error(reasons) do
