@@ -23,14 +23,21 @@ jobs:
           # OTP 28 is the floor, not a preference: before it, `public_key` cannot
           # ASN.1-encode `organizationIdentifier` (2.5.4.97), so building a company
           # certificate raises. See the `:elixir` requirement in mix.exs.
-          - elixir: "1.18.4"
-            otp: "28.0"
+          #
+          # The oldest Elixir the package supports, on its latest patch.
+          - elixir: "1.18.6"
+            otp: "28.5.0.11"
+            strict: false
+          # The pair the Dockerfile ships. The repository is formatted as this Elixir
+          # formats, so the strict steps run here alone.
+          - elixir: "1.20.5"
+            otp: "28.5.0.11"
             strict: true
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: erlef/setup-beam@v1
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with:
           elixir-version: ${{ matrix.elixir }}
           otp-version: ${{ matrix.otp }}
@@ -41,7 +48,7 @@ jobs:
       - name: Install xmlsec1
         run: sudo apt-get update && sudo apt-get install --no-install-recommends -y xmlsec1
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             deps
@@ -90,21 +97,21 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: erlef/setup-beam@v1
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with:
-          elixir-version: "1.18.4"
-          otp-version: "28.0"
+          elixir-version: "1.20.5"
+          otp-version: "28.5.0.11"
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             deps
             _build
             priv/plts
-          key: ${{ runner.os }}-dialyzer-${{ hashFiles('mix.lock') }}
-          restore-keys: ${{ runner.os }}-dialyzer-
+          key: ${{ runner.os }}-dialyzer-1.20.5-28.5.0.11-${{ hashFiles('mix.lock') }}
+          restore-keys: ${{ runner.os }}-dialyzer-1.20.5-28.5.0.11-
 
       - run: mix deps.get
       - run: mix dialyzer --format github
@@ -116,12 +123,12 @@ jobs:
       MIX_ENV: dev
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: erlef/setup-beam@v1
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
         with:
-          elixir-version: "1.18.4"
-          otp-version: "28.0"
+          elixir-version: "1.20.5"
+          otp-version: "28.5.0.11"
 
       - run: mix deps.get
 

@@ -438,16 +438,10 @@ defmodule EhKsef.Invoice.Builder do
 
   @spec parse_document(binary()) :: {:ok, tuple()} | {:error, EhKsef.Error.t()}
   defp parse_document(xml) do
-    {element, _rest} =
-      xml
-      |> String.to_charlist()
-      |> :xmerl_scan.string(namespace_conformant: true, quiet: true)
-
-    {:ok, element}
+    {:ok, xml |> String.to_charlist() |> EhKsef.XML.scan!()}
   rescue
     error ->
-      {:error,
-       EhKsef.Error.new(:validation, "document is not well-formed XML: #{message(error)}")}
+      {:error, EhKsef.Error.new(:validation, "document could not be parsed: #{message(error)}")}
   catch
     :exit, _reason ->
       {:error, EhKsef.Error.new(:validation, "document is not well-formed XML")}
@@ -455,7 +449,7 @@ defmodule EhKsef.Invoice.Builder do
 
   @spec check(tuple(), term()) :: :ok | {:error, EhKsef.Error.t()}
   defp check(element, state) do
-    case :xmerl_xsd.validate(element, state) do
+    case :xmerl_xsd.validate(element, state, fetch_fun: &refuse_schema/2) do
       {:error, reasons} -> {:error, schema_error(reasons)}
       {_validated, _global_state} -> :ok
     end
@@ -467,6 +461,11 @@ defmodule EhKsef.Invoice.Builder do
     :exit, _reason ->
       {:error, EhKsef.Error.new(:validation, "document could not be validated")}
   end
+
+  # A document can name schemas of its own in `xsi:schemaLocation`, and `:xmerl_xsd` reads
+  # them where the caller's schema leaves an element open. The caller's schema alone counts.
+  @spec refuse_schema(term(), term()) :: {:error, :schema_of_the_document, term()}
+  defp refuse_schema(_location, state), do: {:error, :schema_of_the_document, state}
 
   @spec schema_error(term()) :: EhKsef.Error.t()
   defp schema_error(reasons) do
@@ -579,9 +578,8 @@ defmodule EhKsef.Invoice.Builder do
     |> Enum.map_join("/", &to_string/1)
   end
 
-  @spec message(Exception.t() | term()) :: String.t()
-  defp message(error) when is_exception(error), do: Exception.message(error)
-  defp message(error), do: inspect(error)
+  @spec message(Exception.t()) :: String.t()
+  defp message(error), do: Exception.message(error)
 
   # --- Rendering ------------------------------------------------------------
 
@@ -810,7 +808,10 @@ defmodule EhKsef.Invoice.Builder do
           ],
           else: []
         ),
-        if(iban, do: ["<RachunekBankowy>", element("NrRB", iban), "</RachunekBankowy>"], else: []),
+        if(iban,
+          do: ["<RachunekBankowy>", element("NrRB", iban), "</RachunekBankowy>"],
+          else: []
+        ),
         "</Platnosc>"
       ]
     end

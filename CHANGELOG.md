@@ -4,6 +4,28 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Security
+
+- **Breaking:** a document with a document type declaration (`<!DOCTYPE …>`) is refused, whatever
+  the declaration says. `EhKsef.Invoice.Parser.parse/2`, `EhKsef.UPO.parse/1` and
+  `EhKsef.Invoice.Builder.validate/2` return an error of kind `:validation`, and
+  `EhKsef.Signer.XmlDSig.sign/2` and `verify/2` one of kind `:signing`;
+  `EhKsef.Invoice.Parser.schema/1` returns `nil`. No document of KSeF's carries one. To sign a
+  document of your own that does, remove the declaration first.
+- **Breaking:** the same functions refuse a document with content after its root element, which is
+  not well-formed XML. White space, comments and processing instructions there are still accepted.
+- `EhKsef.Invoice.Builder.validate/2` checks a document against the caller's schema alone, and
+  reads none that the document names in `xsi:schemaLocation`.
+- The container image runs on Elixir 1.20.5 and Erlang/OTP 28.5.0.11, and the locked packages are
+  releases with no known advisory (`mix hex.audit`).
+
+### Fixed
+
+- The container image builds again: it copied the release from the name the package had before it
+  became `eh_ksef`. A command run in the container is now `bin/eh_ksef`, not `bin/ksef`.
+
 ## [0.2.1] — 2026-10-27
 
 ### Added

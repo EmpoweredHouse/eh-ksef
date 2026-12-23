@@ -68,8 +68,6 @@ defmodule EhKsef.Session.Server do
 
   use GenServer, restart: :temporary
 
-  require Logger
-
   @default_refresh_margin 120
   @default_idle_timeout :timer.minutes(30)
 

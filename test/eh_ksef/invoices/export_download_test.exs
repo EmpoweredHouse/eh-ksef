@@ -73,7 +73,7 @@ defmodule EhKsef.Invoices.ExportDownloadTest do
   defp chunk_binary(binary, size) when byte_size(binary) <= size, do: [binary]
 
   defp chunk_binary(binary, size) do
-    <<head::binary-size(size), rest::binary>> = binary
+    <<head::binary-size(^size), rest::binary>> = binary
     [head | chunk_binary(rest, size)]
   end
 
