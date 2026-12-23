@@ -438,12 +438,7 @@ defmodule EhKsef.Invoice.Builder do
 
   @spec parse_document(binary()) :: {:ok, tuple()} | {:error, EhKsef.Error.t()}
   defp parse_document(xml) do
-    {element, _rest} =
-      xml
-      |> String.to_charlist()
-      |> :xmerl_scan.string(namespace_conformant: true, quiet: true)
-
-    {:ok, element}
+    {:ok, xml |> String.to_charlist() |> EhKsef.XML.scan!()}
   rescue
     error ->
       {:error,
@@ -579,9 +574,8 @@ defmodule EhKsef.Invoice.Builder do
     |> Enum.map_join("/", &to_string/1)
   end
 
-  @spec message(Exception.t() | term()) :: String.t()
-  defp message(error) when is_exception(error), do: Exception.message(error)
-  defp message(error), do: inspect(error)
+  @spec message(Exception.t()) :: String.t()
+  defp message(error), do: Exception.message(error)
 
   # --- Rendering ------------------------------------------------------------
 
@@ -810,7 +804,10 @@ defmodule EhKsef.Invoice.Builder do
           ],
           else: []
         ),
-        if(iban, do: ["<RachunekBankowy>", element("NrRB", iban), "</RachunekBankowy>"], else: []),
+        if(iban,
+          do: ["<RachunekBankowy>", element("NrRB", iban), "</RachunekBankowy>"],
+          else: []
+        ),
         "</Platnosc>"
       ]
     end

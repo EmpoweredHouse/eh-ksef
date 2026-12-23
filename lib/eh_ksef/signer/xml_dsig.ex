@@ -94,6 +94,8 @@ defmodule EhKsef.Signer.XmlDSig do
   @doc """
   Signs an XML document with an enveloped XAdES-BES signature.
 
+  A document with a document type declaration (`<!DOCTYPE …>`) is refused.
+
   ## Options
 
     * `:key` (required) — an RSA or EC private key, as returned by
@@ -328,7 +330,7 @@ defmodule EhKsef.Signer.XmlDSig do
   end
 
   # The root element's name comes from the parsed document, not from scanning the
-  # bytes for the first tag-like string. A comment or DOCTYPE before the root can
+  # bytes for the first tag-like string. A comment before the root can
   # contain something that looks like a tag — `<!-- <Fake> -->` — and a byte scan
   # picks that up and then fails looking for its closing tag.
   @spec insert_before_root_close(binary(), binary()) ::

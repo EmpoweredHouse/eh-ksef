@@ -12,9 +12,9 @@
 
 # The runtime image must match the builder's base, or the release's NIFs are
 # linked against a different glibc and OpenSSL.
-ARG ELIXIR_VERSION=1.18.4
-ARG OTP_VERSION=28.0.4
-ARG DEBIAN_VERSION=trixie-20260610
+ARG ELIXIR_VERSION=1.20.5
+ARG OTP_VERSION=28.5.0.11
+ARG DEBIAN_VERSION=trixie-20261218
 
 FROM hexpm/elixir:${ELIXIR_VERSION}-erlang-${OTP_VERSION}-debian-${DEBIAN_VERSION}-slim AS builder
 
@@ -53,7 +53,7 @@ RUN useradd --create-home --uid 1000 ksef
 WORKDIR /home/ksef
 USER ksef
 
-COPY --from=builder --chown=ksef:ksef /app/_build/prod/rel/ksef ./
+COPY --from=builder --chown=ksef:ksef /app/_build/prod/rel/eh_ksef ./
 
 ENV KSEF_SERVER_PORT=4000 KSEF_SERVER_IP=0.0.0.0
 EXPOSE 4000
@@ -63,5 +63,5 @@ EXPOSE 4000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
   CMD curl -fsS "http://127.0.0.1:${KSEF_SERVER_PORT}/healthz" || exit 1
 
-ENTRYPOINT ["/home/ksef/bin/ksef"]
+ENTRYPOINT ["/home/ksef/bin/eh_ksef"]
 CMD ["start"]

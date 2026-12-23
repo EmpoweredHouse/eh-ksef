@@ -88,7 +88,7 @@ defmodule EhKsef.Crypto.Signature do
   @spec verify(binary(), binary(), term(), atom(), algorithm()) :: boolean()
   def verify(data, signature, public_key, digest, :ecdsa) do
     half = div(byte_size(signature), 2)
-    <<r::binary-size(half), s::binary-size(half)>> = signature
+    <<r::binary-size(^half), s::binary-size(^half)>> = signature
 
     der =
       :public_key.der_encode(

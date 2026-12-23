@@ -1082,7 +1082,7 @@ defmodule EhKsef.Sending do
   defp chunk(binary, size) when byte_size(binary) <= size, do: [binary]
 
   defp chunk(binary, size) do
-    <<head::binary-size(size), rest::binary>> = binary
+    <<head::binary-size(^size), rest::binary>> = binary
     [head | chunk(rest, size)]
   end
 

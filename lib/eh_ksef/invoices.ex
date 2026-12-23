@@ -314,7 +314,7 @@ defmodule EhKsef.Invoices do
       |> EhKsef.HTTP.request(config)
       |> decode_with(&Export.from_submission/1)
       |> case do
-        {:ok, export} -> {:ok, %Export{export | encryption: encryption}}
+        {:ok, %Export{} = export} -> {:ok, %{export | encryption: encryption}}
         {:error, _reason} = error -> error
       end
     end
@@ -343,8 +343,9 @@ defmodule EhKsef.Invoices do
   # Passing the struct back keeps the key: a status poll that dropped it would hand
   # back an export whose package can no longer be decrypted.
   def export_status(%EhKsef.Config{} = config, %Session{} = session, %Export{} = export) do
-    with {:ok, refreshed} <- export_status(config, session, export.reference_number) do
-      {:ok, %Export{refreshed | encryption: export.encryption}}
+    with {:ok, %Export{} = refreshed} <-
+           export_status(config, session, export.reference_number) do
+      {:ok, %{refreshed | encryption: export.encryption}}
     end
   end
 

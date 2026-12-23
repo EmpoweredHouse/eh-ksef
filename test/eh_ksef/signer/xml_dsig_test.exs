@@ -126,11 +126,13 @@ defmodule EhKsef.Signer.XmlDSigTest do
       assert :ok = XmlDSig.verify(signed, certificate)
     end
 
-    test "signs a document carrying a DOCTYPE", %{ec_key: key, ec_certificate: certificate} do
+    test "refuses a document carrying a DOCTYPE", %{ec_key: key, ec_certificate: certificate} do
       document = ~s(<?xml version="1.0"?><!DOCTYPE Root><Root xmlns="urn:x"><A>1</A></Root>)
 
-      assert {:ok, signed} = XmlDSig.sign(document, key: key, certificate: certificate)
-      assert :ok = XmlDSig.verify(signed, certificate)
+      assert {:error, %EhKsef.Error{kind: :signing} = error} =
+               XmlDSig.sign(document, key: key, certificate: certificate)
+
+      assert error.message =~ "document type declaration"
     end
 
     test "signs a namespace-prefixed root", %{ec_key: key, ec_certificate: certificate} do

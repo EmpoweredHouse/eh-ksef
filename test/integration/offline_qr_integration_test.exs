@@ -250,7 +250,7 @@ defmodule EhKsef.OfflineQRIntegrationTest do
   # signature segment; see EhKsef.QR.certificate_url/3.
   defp split_signature(url) do
     {offset, _length} = url |> :binary.matches("/") |> List.last()
-    <<payload::binary-size(offset), "/", signature::binary>> = url
+    <<payload::binary-size(^offset), "/", signature::binary>> = url
 
     {String.replace_prefix(payload, "https://", ""),
      Base.url_decode64!(signature, padding: false)}

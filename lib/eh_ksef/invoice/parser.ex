@@ -106,8 +106,8 @@ defmodule EhKsef.Invoice.Parser do
     * `:keep_raw` — keep the original XML in `:raw_xml`. Default `true`; set it to
       `false` when parsing many invoices and memory matters.
 
-  Malformed XML returns `{:error, %EhKsef.Error{kind: :validation}}` rather than
-  raising or exiting.
+  Malformed XML, and a document with a document type declaration (`<!DOCTYPE …>`),
+  return `{:error, %EhKsef.Error{kind: :validation}}` rather than raising or exiting.
 
   ## Examples
 
@@ -122,7 +122,7 @@ defmodule EhKsef.Invoice.Parser do
   """
   @spec parse(binary(), keyword()) :: {:ok, Invoice.t()} | {:error, EhKsef.Error.t()}
   def parse(xml, opts \\ []) when is_binary(xml) do
-    document = SweetXml.parse(xml, namespace_conformant: true, quiet: true)
+    document = xml |> :erlang.binary_to_list() |> EhKsef.XML.scan!()
 
     {:ok, build(document, xml, opts)}
   rescue
@@ -169,7 +169,8 @@ defmodule EhKsef.Invoice.Parser do
   @spec schema(binary()) :: EhKsef.Types.form_code() | nil
   def schema(xml) when is_binary(xml) do
     xml
-    |> SweetXml.parse(namespace_conformant: true, quiet: true)
+    |> :erlang.binary_to_list()
+    |> EhKsef.XML.scan!()
     |> schema_from_document()
   rescue
     _error -> nil

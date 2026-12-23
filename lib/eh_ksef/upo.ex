@@ -59,6 +59,8 @@ defmodule EhKsef.UPO do
   Matches on `local-name()` throughout, so it is unaffected by the UPO schema's
   namespace changing between revisions.
 
+  A document with a document type declaration (`<!DOCTYPE …>`) is refused.
+
   The original XML is always kept in `:raw_xml` — losing it would mean losing the
   proof.
 
@@ -75,7 +77,7 @@ defmodule EhKsef.UPO do
   """
   @spec parse(binary()) :: {:ok, t()} | {:error, EhKsef.Error.t()}
   def parse(xml) when is_binary(xml) do
-    document = SweetXml.parse(xml, namespace_conformant: true, quiet: true)
+    document = xml |> :erlang.binary_to_list() |> EhKsef.XML.scan!()
 
     {:ok,
      %__MODULE__{
