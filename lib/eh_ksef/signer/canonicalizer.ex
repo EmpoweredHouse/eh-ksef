@@ -92,8 +92,7 @@ defmodule EhKsef.Signer.Canonicalizer do
     {:ok, xml |> IO.iodata_to_binary() |> String.to_charlist() |> EhKsef.XML.scan!()}
   rescue
     error ->
-      {:error,
-       EhKsef.Error.new(:signing, "the document is not well-formed XML: #{message(error)}")}
+      {:error, EhKsef.Error.new(:signing, "the document could not be parsed: #{message(error)}")}
   catch
     :exit, _reason ->
       {:error, EhKsef.Error.new(:signing, "the document is not well-formed XML")}

@@ -14,6 +14,10 @@ All notable changes to this project are documented here. The format follows
   `EhKsef.Signer.XmlDSig.sign/2` and `verify/2` one of kind `:signing`;
   `EhKsef.Invoice.Parser.schema/1` returns `nil`. No document of KSeF's carries one. To sign a
   document of your own that does, remove the declaration first.
+- **Breaking:** the same functions refuse a document with content after its root element, which is
+  not well-formed XML. White space, comments and processing instructions there are still accepted.
+- `EhKsef.Invoice.Builder.validate/2` checks a document against the caller's schema alone, and
+  reads none that the document names in `xsi:schemaLocation`.
 - The container image runs on Elixir 1.20.5 and Erlang/OTP 28.5.0.11, and the locked packages are
   releases with no known advisory (`mix hex.audit`).
 

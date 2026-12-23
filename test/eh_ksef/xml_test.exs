@@ -4,6 +4,7 @@ defmodule EhKsef.XMLTest do
   alias EhKsef.Invoice.Builder
   alias EhKsef.Invoice.Parser
   alias EhKsef.Signer.Canonicalizer
+  alias EhKsef.Signer.XmlDSig
   alias EhKsef.UPO
 
   @invoice File.read!("test/support/fixtures/fa3_sale.xml")
@@ -77,6 +78,77 @@ defmodule EhKsef.XMLTest do
     xml = "<Faktura><!-- <!DOCTYPE a> --><P_2><![CDATA[<!DOCTYPE a>]]></P_2></Faktura>"
 
     assert {:ok, %EhKsef.Invoice{raw_xml: ^xml}} = Parser.parse(xml)
+  end
+
+  describe "content after the root element" do
+    # The scanner stops at the root's end and hands back the rest. Dropping it would call
+    # a document read, or its signature verified, when part of it was never looked at.
+    for {name, rest} <- [
+          element: "<Faktura/>",
+          text: "a",
+          declaration: "<!DOCTYPE Faktura>"
+        ] do
+      @rest rest
+
+      test "is refused by every parser (#{name})" do
+        for {:error, error} <- [
+              Parser.parse(@invoice <> @rest),
+              UPO.parse(@upo <> @rest),
+              Canonicalizer.parse("<Faktura/>" <> @rest),
+              Builder.validate("<Faktura/>" <> @rest,
+                schema: "test/support/fixtures/mini_fa.xsd"
+              )
+            ],
+            reduce: 0 do
+          count ->
+            assert error.message =~ "after its root element"
+            count + 1
+        end
+        |> then(&assert &1 == 4)
+      end
+    end
+
+    test "may be white space, comments and processing instructions" do
+      assert {:ok, _invoice} = Parser.parse(@invoice <> "\n<!-- a -->\n<?a b?>\n")
+    end
+
+    test "fails the verification of a signed document" do
+      key = X509.PrivateKey.new_ec(:secp256r1)
+      certificate = X509.Certificate.self_signed(key, "/C=PL/CN=Jan Kowalski")
+      {:ok, signed} = XmlDSig.sign("<Root><A>1</A></Root>", key: key, certificate: certificate)
+
+      assert :ok = XmlDSig.verify(signed, certificate)
+
+      assert {:error, %EhKsef.Error{kind: :signing}} =
+               XmlDSig.verify(signed <> "<Root><A>2</A></Root>", certificate)
+    end
+  end
+
+  @tag :tmp_dir
+  test "validation reads no schema that the document names", %{tmp_dir: dir} do
+    schema = Path.join(dir, "open.xsd")
+    named = Path.join(dir, "named.xsd")
+
+    File.write!(schema, """
+    <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="Faktura"><xs:complexType><xs:sequence>
+        <xs:any namespace="##any"/>
+      </xs:sequence></xs:complexType></xs:element>
+    </xs:schema>
+    """)
+
+    File.write!(named, """
+    <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:a">
+      <xs:element name="A" type="xs:string"/>
+    </xs:schema>
+    """)
+
+    xml = """
+    <Faktura xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" \
+    xsi:schemaLocation="urn:a #{named}"><a:A xmlns:a="urn:a">b</a:A></Faktura>
+    """
+
+    assert {:error, %EhKsef.Error{kind: :validation}} = Builder.validate(xml, schema: schema)
   end
 
   test "a document leaves no table behind, accepted or refused" do

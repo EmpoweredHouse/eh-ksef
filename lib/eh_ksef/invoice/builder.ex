@@ -441,8 +441,7 @@ defmodule EhKsef.Invoice.Builder do
     {:ok, xml |> String.to_charlist() |> EhKsef.XML.scan!()}
   rescue
     error ->
-      {:error,
-       EhKsef.Error.new(:validation, "document is not well-formed XML: #{message(error)}")}
+      {:error, EhKsef.Error.new(:validation, "document could not be parsed: #{message(error)}")}
   catch
     :exit, _reason ->
       {:error, EhKsef.Error.new(:validation, "document is not well-formed XML")}
@@ -450,7 +449,7 @@ defmodule EhKsef.Invoice.Builder do
 
   @spec check(tuple(), term()) :: :ok | {:error, EhKsef.Error.t()}
   defp check(element, state) do
-    case :xmerl_xsd.validate(element, state) do
+    case :xmerl_xsd.validate(element, state, fetch_fun: &refuse_schema/2) do
       {:error, reasons} -> {:error, schema_error(reasons)}
       {_validated, _global_state} -> :ok
     end
@@ -462,6 +461,12 @@ defmodule EhKsef.Invoice.Builder do
     :exit, _reason ->
       {:error, EhKsef.Error.new(:validation, "document could not be validated")}
   end
+
+  # A document can name schemas of its own in `xsi:schemaLocation`, and `:xmerl_xsd` reads
+  # them where the caller's schema leaves an element open. The caller's schema alone counts.
+  @spec refuse_schema(term(), term()) :: no_return()
+  defp refuse_schema(_location, _state),
+    do: raise(ArgumentError, "it names a schema of its own, which is not read")
 
   @spec schema_error(term()) :: EhKsef.Error.t()
   defp schema_error(reasons) do

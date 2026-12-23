@@ -1,9 +1,10 @@
 defmodule EhKsef.XML do
   @moduledoc false
 
-  # The one place that hands a document to `:xmerl_scan`. Every document this library
-  # reads comes from outside it, and none of KSeF's carries a document type declaration
-  # (DTD), so a document with one is refused, whatever the declaration says.
+  # The one place that hands a document to `:xmerl_scan`. (A schema is the caller's own
+  # file, and `:xmerl_xsd` reads it.) Every document this library reads comes from
+  # outside it, and none of KSeF's carries a document type declaration (DTD), so a
+  # document with one is refused, whatever the declaration says.
   #
   # `:xmerl_scan` has no option for that, and what it does with an external DTD differs
   # between patches of OTP 28: some read it, some skip it without a word. It does call
@@ -18,10 +19,14 @@ defmodule EhKsef.XML do
   #   * `allow_entities: false` — OTP's default, named here because the refusal depends
   #     on it: the scanner exits on an entity's declaration before it stores it.
 
+  # The scanner stops at the end of the root element and hands back what follows it. That
+  # is refused too: a caller would otherwise take the whole text as read, or as signed.
+
   @refusal "it has a document type declaration (DTD), which this library does not accept"
 
-  # Returns the root element. Raises on a declaration, and exits on malformed XML, as
-  # `:xmerl_scan` does: each caller turns both into its own kind of error.
+  # Returns the root element. Raises on a declaration and on content after the root, and
+  # exits on malformed XML, as `:xmerl_scan` does: each caller turns both into its own
+  # kind of error.
   @spec scan!(charlist()) :: tuple()
   def scan!(document) when is_list(document) do
     # The scanner makes a table of its own when it is given none, and with `:rules`
@@ -29,7 +34,7 @@ defmodule EhKsef.XML do
     table = :ets.new(__MODULE__, [:private])
 
     try do
-      {element, _rest} =
+      {element, rest} =
         :xmerl_scan.string(document, [
           {:namespace_conformant, true},
           {:quiet, true},
@@ -39,6 +44,9 @@ defmodule EhKsef.XML do
           {:fetch_fun, &refuse_fetch/2},
           {:doctype_DTD, ~c"refused"}
         ])
+
+      # The scanner has already read past white space, comments and processing instructions.
+      if rest != [], do: raise(ArgumentError, "it has content after its root element")
 
       element
     catch
