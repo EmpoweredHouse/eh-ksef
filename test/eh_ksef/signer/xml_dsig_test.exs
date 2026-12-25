@@ -178,6 +178,52 @@ defmodule EhKsef.Signer.XmlDSigTest do
                XmlDSig.sign(<<"<A>", 0xF3, "</A>">>, key: key, certificate: certificate)
     end
 
+    # xmerl keeps a name with a letter past U+00FF as a charlist, not an atom.
+    test "signs elements whose names have Polish letters", %{
+      ec_key: key,
+      ec_certificate: certificate
+    } do
+      for document <- [
+            "<A><Żółw>x</Żółw></A>",
+            "<Żółw><A/></Żółw>",
+            "<Żółw/>",
+            ~s(<ż:Żółw xmlns:ż="urn:a">x</ż:Żółw>)
+          ] do
+        assert {:ok, signed} = XmlDSig.sign(document, key: key, certificate: certificate)
+        assert :ok = XmlDSig.verify(signed, certificate)
+      end
+    end
+
+    # In UTF-16 the closing tag cannot be found by its bytes, and two letters in the text
+    # can have the bytes of one.
+    test "refuses UTF-16", %{ec_key: key, ec_certificate: certificate} do
+      for document <- ["<A>ł</A>", "<A>㰯䄾</A>"], bom <- ["", "\uFEFF"] do
+        utf16 = :unicode.characters_to_binary(bom <> document, :utf8, {:utf16, :big})
+
+        assert {:error, %EhKsef.Error{kind: :signing} = error} =
+                 XmlDSig.sign(utf16, key: key, certificate: certificate)
+
+        assert error.message =~ "UTF-16"
+      end
+    end
+
+    test "reports a name it cannot write, rather than raising", %{
+      ec_key: key,
+      ec_certificate: certificate
+    } do
+      # An issuer in T61String, which DN hands back as the bytes it found.
+      attribute =
+        {:AttributeTypeAndValue, {2, 5, 4, 97}, {:asn1_OPENTYPE, <<0x14, 2, 0x4A, 0xF3>>}}
+
+      t61 = X509.Certificate.self_signed(key, {:rdnSequence, [[attribute]]})
+
+      assert {:error, %EhKsef.Error{kind: :signing}} =
+               XmlDSig.sign(@document, key: key, certificate: t61)
+
+      assert {:error, %EhKsef.Error{kind: :signing}} =
+               XmlDSig.sign(@document, key: key, certificate: certificate, signature_id: <<0xF3>>)
+    end
+
     test "signs a namespace-prefixed root", %{ec_key: key, ec_certificate: certificate} do
       document = ~s(<x:Root xmlns:x="urn:x"><x:A>1</x:A></x:Root>)
 
