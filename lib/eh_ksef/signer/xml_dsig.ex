@@ -651,12 +651,16 @@ defmodule EhKsef.Signer.XmlDSig do
 
   # --- Escaping -------------------------------------------------------------
 
+  # Letters outside ASCII go in as character references. The signature is spliced into the
+  # caller's own bytes, so in ASCII it reads the same whatever encoding the document
+  # declares; canonicalization turns a reference back into its letter before the digest.
   @spec escape(String.t()) :: String.t()
   defp escape(text) do
     text
     |> String.replace("&", "&amp;")
     |> String.replace("<", "&lt;")
     |> String.replace(">", "&gt;")
+    |> String.replace(~r/[^\x00-\x7F]/u, fn <<letter::utf8>> -> "&##{letter};" end)
   end
 
   @spec escape_attr(String.t()) :: String.t()

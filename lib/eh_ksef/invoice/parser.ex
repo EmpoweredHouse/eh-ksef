@@ -122,7 +122,7 @@ defmodule EhKsef.Invoice.Parser do
   """
   @spec parse(binary(), keyword()) :: {:ok, Invoice.t()} | {:error, EhKsef.Error.t()}
   def parse(xml, opts \\ []) when is_binary(xml) do
-    document = xml |> :erlang.binary_to_list() |> EhKsef.XML.scan!()
+    document = EhKsef.XML.scan!(xml)
 
     {:ok, build(document, xml, opts)}
   rescue
@@ -169,7 +169,6 @@ defmodule EhKsef.Invoice.Parser do
   @spec schema(binary()) :: EhKsef.Types.form_code() | nil
   def schema(xml) when is_binary(xml) do
     xml
-    |> :erlang.binary_to_list()
     |> EhKsef.XML.scan!()
     |> schema_from_document()
   rescue
