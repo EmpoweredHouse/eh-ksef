@@ -27,15 +27,19 @@ defmodule EhKsef.XML do
   # Returns the root element. Raises on a declaration and on content after the root, and
   # exits on malformed XML, as `:xmerl_scan` does: each caller turns both into its own
   # kind of error.
-  @spec scan!(charlist()) :: tuple()
-  def scan!(document) when is_list(document) do
+  #
+  # Takes the text as it came and hands its bytes over, because the scanner decodes them
+  # itself. A charlist of code points (`String.to_charlist/1`) is decoded a second time,
+  # which fails on the first letter outside ASCII.
+  @spec scan!(binary()) :: tuple()
+  def scan!(document) when is_binary(document) do
     # The scanner makes a table of its own when it is given none, and with `:rules`
     # functions set it never deletes it.
     table = :ets.new(__MODULE__, [:private])
 
     try do
       {element, rest} =
-        :xmerl_scan.string(document, [
+        :xmerl_scan.string(:erlang.binary_to_list(document), [
           {:namespace_conformant, true},
           {:quiet, true},
           {:allow_entities, false},

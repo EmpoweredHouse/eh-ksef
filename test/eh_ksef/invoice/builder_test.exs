@@ -350,6 +350,20 @@ defmodule EhKsef.Invoice.BuilderTest do
       assert :ok = Builder.validate(xml, schema: @mini_schema)
     end
 
+    test "accepts Polish letters, and names them in a complaint" do
+      assert :ok =
+               "<P_1>2026-09-01</P_1><P_2>FV/ŻÓŁĆ/1 – €</P_2>"
+               |> document()
+               |> Builder.validate(schema: @mini_schema)
+
+      assert {:error, error} =
+               "<P_1>środa</P_1><P_2>FV/1</P_2>"
+               |> document()
+               |> Builder.validate(schema: @mini_schema)
+
+      assert error.message =~ ~s(invalid date: "środa")
+    end
+
     test "says where a mandatory element is missing, not just that one is" do
       xml = document("<P_1>2026-09-01</P_1>")
 

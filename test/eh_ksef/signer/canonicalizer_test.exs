@@ -35,6 +35,30 @@ defmodule EhKsef.Signer.CanonicalizerTest do
     end
   end
 
+  # `:xmerl_scan` decodes bytes itself. Given code points, it decodes a second time and
+  # refuses the document.
+  describe "text outside ASCII" do
+    test "comes out as the UTF-8 that went in" do
+      xml = ~s(<Faktura Opis="Żółw &amp; jaźń"><Nazwa>Spółka ŁĄKA – 5 € 😀</Nazwa></Faktura>)
+
+      assert Canonicalizer.canonicalize(xml) == {:ok, xml}
+
+      assert Canonicalizer.canonicalize(~s(<?xml version="1.0" encoding="UTF-8"?>) <> xml) ==
+               {:ok, xml}
+
+      assert Canonicalizer.canonicalize("\uFEFF" <> xml) == {:ok, xml}
+    end
+
+    test "is the same text when it is written as character references" do
+      assert Canonicalizer.canonicalize("<A>&#x141;&#243;</A>") == {:ok, "<A>Łó</A>"}
+    end
+
+    test "is an error when the bytes are not UTF-8" do
+      assert {:error, %EhKsef.Error{kind: :signing}} =
+               Canonicalizer.parse(<<"<A>", 0xF3, "</A>">>)
+    end
+  end
+
   describe "inherited default namespaces" do
     @document ~s(<Root xmlns="urn:outer"><a:Outer xmlns:a="urn:a"><a:Inner>v</a:Inner></a:Outer></Root>)
 

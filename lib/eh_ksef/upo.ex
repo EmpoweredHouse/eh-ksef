@@ -77,7 +77,7 @@ defmodule EhKsef.UPO do
   """
   @spec parse(binary()) :: {:ok, t()} | {:error, EhKsef.Error.t()}
   def parse(xml) when is_binary(xml) do
-    document = xml |> :erlang.binary_to_list() |> EhKsef.XML.scan!()
+    document = EhKsef.XML.scan!(xml)
 
     {:ok,
      %__MODULE__{

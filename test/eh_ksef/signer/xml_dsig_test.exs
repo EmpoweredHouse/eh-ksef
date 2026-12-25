@@ -3,6 +3,7 @@ defmodule EhKsef.Signer.XmlDSigTest do
 
   doctest EhKsef.Signer.XmlDSig
 
+  alias EhKsef.Signer.Canonicalizer
   alias EhKsef.Signer.XmlDSig
 
   @document ~s(<?xml version="1.0" encoding="UTF-8"?><AuthTokenRequest xmlns="http://ksef.mf.gov.pl/auth/token/2.0"><Challenge>20260901-CR-ABCDEF0123-4567890ABC-DE</Challenge><ContextIdentifier><Nip>5265877635</Nip></ContextIdentifier><SubjectIdentifierType>certificateSubject</SubjectIdentifierType></AuthTokenRequest>)
@@ -135,6 +136,94 @@ defmodule EhKsef.Signer.XmlDSigTest do
       assert error.message =~ "document type declaration"
     end
 
+    test "signs a document with Polish letters, and keeps them", %{
+      ec_key: key,
+      ec_certificate: certificate
+    } do
+      document = ~s(<Faktura Opis="jaźń"><Nazwa>Spółka ŁĄKA</Nazwa></Faktura>)
+
+      assert {:ok, signed} = XmlDSig.sign(document, key: key, certificate: certificate)
+      assert signed =~ ~s(<Faktura Opis="jaźń"><Nazwa>Spółka ŁĄKA</Nazwa><ds:Signature)
+      assert :ok = XmlDSig.verify(signed, certificate)
+
+      tampered = String.replace(signed, "ŁĄKA", "ŁAKA")
+      assert {:error, %EhKsef.Error{kind: :signing}} = XmlDSig.verify(tampered, certificate)
+    end
+
+    test "signs with a certificate whose issuer has Polish letters", %{ec_key: key} do
+      certificate = X509.Certificate.self_signed(key, polish_name())
+
+      assert {:ok, signed} = XmlDSig.sign(@document, key: key, certificate: certificate)
+      assert :ok = XmlDSig.verify(signed, certificate)
+
+      assert {:ok, canonical} = Canonicalizer.canonicalize(signed)
+      assert canonical =~ "Spółka ŁĄKA"
+    end
+
+    # The signature goes into the caller's own bytes. Letters written as UTF-8 there would
+    # read as others under this declaration, and the signature would not verify.
+    test "signs a document in ISO-8859-1 with such a certificate", %{ec_key: key} do
+      certificate = X509.Certificate.self_signed(key, polish_name())
+      document = ~s(<?xml version="1.0" encoding="ISO-8859-1"?><A>) <> <<0xF3>> <> "</A>"
+
+      assert {:ok, signed} = XmlDSig.sign(document, key: key, certificate: certificate)
+      assert :ok = XmlDSig.verify(signed, certificate)
+    end
+
+    test "refuses bytes that are not in the declared encoding", %{
+      ec_key: key,
+      ec_certificate: certificate
+    } do
+      assert {:error, %EhKsef.Error{kind: :signing}} =
+               XmlDSig.sign(<<"<A>", 0xF3, "</A>">>, key: key, certificate: certificate)
+    end
+
+    # xmerl keeps a name with a letter past U+00FF as a charlist, not an atom.
+    test "signs elements whose names have Polish letters", %{
+      ec_key: key,
+      ec_certificate: certificate
+    } do
+      for document <- [
+            "<A><Żółw>x</Żółw></A>",
+            "<Żółw><A/></Żółw>",
+            "<Żółw/>",
+            ~s(<ż:Żółw xmlns:ż="urn:a">x</ż:Żółw>)
+          ] do
+        assert {:ok, signed} = XmlDSig.sign(document, key: key, certificate: certificate)
+        assert :ok = XmlDSig.verify(signed, certificate)
+      end
+    end
+
+    # In UTF-16 the closing tag cannot be found by its bytes, and two letters in the text
+    # can have the bytes of one.
+    test "refuses UTF-16", %{ec_key: key, ec_certificate: certificate} do
+      for document <- ["<A>ł</A>", "<A>㰯䄾</A>"], bom <- ["", "\uFEFF"] do
+        utf16 = :unicode.characters_to_binary(bom <> document, :utf8, {:utf16, :big})
+
+        assert {:error, %EhKsef.Error{kind: :signing} = error} =
+                 XmlDSig.sign(utf16, key: key, certificate: certificate)
+
+        assert error.message =~ "UTF-16"
+      end
+    end
+
+    test "reports a name it cannot write, rather than raising", %{
+      ec_key: key,
+      ec_certificate: certificate
+    } do
+      # An issuer in T61String, which DN hands back as the bytes it found.
+      attribute =
+        {:AttributeTypeAndValue, {2, 5, 4, 97}, {:asn1_OPENTYPE, <<0x14, 2, 0x4A, 0xF3>>}}
+
+      t61 = X509.Certificate.self_signed(key, {:rdnSequence, [[attribute]]})
+
+      assert {:error, %EhKsef.Error{kind: :signing}} =
+               XmlDSig.sign(@document, key: key, certificate: t61)
+
+      assert {:error, %EhKsef.Error{kind: :signing}} =
+               XmlDSig.sign(@document, key: key, certificate: certificate, signature_id: <<0xF3>>)
+    end
+
     test "signs a namespace-prefixed root", %{ec_key: key, ec_certificate: certificate} do
       document = ~s(<x:Root xmlns:x="urn:x"><x:A>1</x:A></x:Root>)
 
@@ -262,5 +351,13 @@ defmodule EhKsef.Signer.XmlDSigTest do
       assert {:error, %EhKsef.Error{kind: :signing}} =
                XmlDSig.sign("<Unclosed>", key: key, certificate: cert)
     end
+  end
+
+  defp polish_name do
+    {:rdnSequence,
+     [
+       [{:AttributeTypeAndValue, {2, 5, 4, 10}, {:utf8String, "Spółka ŁĄKA"}}],
+       [{:AttributeTypeAndValue, {2, 5, 4, 3}, {:utf8String, "Żółć"}}]
+     ]}
   end
 end

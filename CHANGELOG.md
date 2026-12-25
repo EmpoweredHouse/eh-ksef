@@ -23,6 +23,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- `EhKsef.Invoice.Builder.validate/2` and `EhKsef.Signer.XmlDSig` accept text outside ASCII. They
+  refused every document with a Polish letter in it as not well-formed, and `sign/2` refused every
+  certificate whose issuer has one in its name.
 - The container image builds again: it copied the release from the name the package had before it
   became `eh_ksef`. A command run in the container is now `bin/eh_ksef`, not `bin/ksef`.
 

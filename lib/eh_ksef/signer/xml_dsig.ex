@@ -123,8 +123,35 @@ defmodule EhKsef.Signer.XmlDSig do
   @impl true
   @spec sign(iodata(), EhKsef.Signer.opts()) :: {:ok, binary()} | {:error, EhKsef.Error.t()}
   def sign(document, opts) do
-    with {:ok, params} <- build_params(opts), do: do_sign(document, params)
+    with {:ok, params} <- build_params(opts),
+         :ok <- ensure_ascii_based(document),
+         :ok <- ensure_text(params.signature_id, "the signature id"),
+         :ok <- ensure_text(issuer(params.certificate), "the issuer of the certificate"),
+         do: do_sign(document, params)
   end
+
+  # `assemble/6` finds the root's closing tag by its bytes, and those are the ASCII ones in
+  # every encoding `:xmerl_scan` reads but UTF-16, which alone has a zero byte in its markup.
+  @spec ensure_ascii_based(iodata()) :: :ok | {:error, EhKsef.Error.t()}
+  defp ensure_ascii_based(document) do
+    if document |> IO.iodata_to_binary() |> String.contains?(<<0>>) do
+      {:error, EhKsef.Error.new(:signing, "a document in UTF-16 cannot be signed; use UTF-8")}
+    else
+      :ok
+    end
+  end
+
+  @spec ensure_text(String.t(), String.t()) :: :ok | {:error, EhKsef.Error.t()}
+  defp ensure_text(text, what) do
+    if String.valid?(text) do
+      :ok
+    else
+      {:error, EhKsef.Error.new(:signing, "#{what} is not in UTF-8, so it cannot be written")}
+    end
+  end
+
+  @spec issuer(term()) :: String.t()
+  defp issuer(certificate), do: certificate |> X509.Certificate.issuer() |> DN.to_rfc4514()
 
   @spec do_sign(iodata(), map()) :: {:ok, binary()} | {:error, EhKsef.Error.t()}
   defp do_sign(document, params) do
@@ -242,7 +269,7 @@ defmodule EhKsef.Signer.XmlDSig do
   defp signed_properties(properties_id, signing_time, certificate, digest) do
     der = X509.Certificate.to_der(certificate)
     certificate_digest = digest |> :crypto.hash(der) |> Base.encode64()
-    issuer = certificate |> X509.Certificate.issuer() |> DN.to_rfc4514()
+    issuer = issuer(certificate)
     serial = X509.Certificate.serial(certificate)
     timestamp = signing_time |> DateTime.truncate(:second) |> DateTime.to_iso8601()
 
@@ -346,12 +373,7 @@ defmodule EhKsef.Signer.XmlDSig do
 
   @spec root_name(binary()) :: {:ok, binary()} | {:error, EhKsef.Error.t()}
   defp root_name(document) do
-    with {:ok, parsed} <- parse(document) do
-      case elem(parsed, 1) do
-        name when is_atom(name) -> {:ok, Atom.to_string(name)}
-        _other -> {:error, EhKsef.Error.new(:signing, "the document has no XML root element")}
-      end
-    end
+    with {:ok, parsed} <- parse(document), do: {:ok, parsed |> elem(1) |> to_string()}
   end
 
   # `<Root/>` cannot hold a signature, so rewrite it as `<Root>…</Root>`.
@@ -511,9 +533,29 @@ defmodule EhKsef.Signer.XmlDSig do
 
   @spec extract(tuple(), charlist()) :: {:ok, tuple()} | {:error, EhKsef.Error.t()}
   defp extract(parsed, name) do
-    case :xmerl_xpath.string(~c"//*[local-name()='" ++ name ++ ~c"']", parsed) do
+    case elements(parsed, name) do
       [element | _rest] -> {:ok, element}
       [] -> {:error, EhKsef.Error.new(:signing, "the document contains no <#{name}> element")}
+    end
+  end
+
+  # The elements with a local name, in document order, the given one included. Not
+  # `:xmerl_xpath`: its `local-name()` raises on a name that xmerl keeps as a charlist,
+  # which is every name with a letter past U+00FF.
+  @spec elements(tuple(), charlist()) :: [tuple()]
+  defp elements(element, name) when elem(element, 0) == :xmlElement do
+    nested = element |> elem(8) |> Enum.flat_map(&elements(&1, name))
+
+    if local_name(element) == List.to_string(name), do: [element | nested], else: nested
+  end
+
+  defp elements(_other, _name), do: []
+
+  @spec local_name(tuple()) :: String.t()
+  defp local_name(element) do
+    case elem(element, 3) do
+      {_prefix, local} -> to_string(local)
+      _no_prefix -> element |> elem(1) |> to_string()
     end
   end
 
@@ -608,8 +650,8 @@ defmodule EhKsef.Signer.XmlDSig do
 
   @spec reference_digest(tuple(), String.t()) :: {:ok, String.t()} | {:error, EhKsef.Error.t()}
   defp reference_digest(signed_info, uri) do
-    ~c"//*[local-name()='Reference']"
-    |> :xmerl_xpath.string(signed_info)
+    signed_info
+    |> elements(~c"Reference")
     |> Enum.find(&(to_string(attribute(&1, :URI) || "") == uri))
     |> case do
       nil -> {:error, EhKsef.Error.new(:signing, "no ds:Reference with URI=#{inspect(uri)}")}
@@ -651,12 +693,16 @@ defmodule EhKsef.Signer.XmlDSig do
 
   # --- Escaping -------------------------------------------------------------
 
+  # Letters outside ASCII go in as character references. The signature is spliced into the
+  # caller's own bytes, so in ASCII it reads the same whatever encoding the document
+  # declares; canonicalization turns a reference back into its letter before the digest.
   @spec escape(String.t()) :: String.t()
   defp escape(text) do
     text
     |> String.replace("&", "&amp;")
     |> String.replace("<", "&lt;")
     |> String.replace(">", "&gt;")
+    |> String.replace(~r/[^\x00-\x7F]/u, fn <<letter::utf8>> -> "&##{letter};" end)
   end
 
   @spec escape_attr(String.t()) :: String.t()
