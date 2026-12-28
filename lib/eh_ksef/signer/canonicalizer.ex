@@ -89,7 +89,7 @@ defmodule EhKsef.Signer.Canonicalizer do
   """
   @spec parse(iodata()) :: {:ok, tuple()} | {:error, EhKsef.Error.t()}
   def parse(xml) do
-    {:ok, xml |> IO.iodata_to_binary() |> String.to_charlist() |> EhKsef.XML.scan!()}
+    {:ok, xml |> IO.iodata_to_binary() |> EhKsef.XML.scan!()}
   rescue
     error ->
       {:error, EhKsef.Error.new(:signing, "the document could not be parsed: #{message(error)}")}

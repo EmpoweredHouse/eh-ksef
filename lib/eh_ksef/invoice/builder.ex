@@ -438,7 +438,7 @@ defmodule EhKsef.Invoice.Builder do
 
   @spec parse_document(binary()) :: {:ok, tuple()} | {:error, EhKsef.Error.t()}
   defp parse_document(xml) do
-    {:ok, xml |> String.to_charlist() |> EhKsef.XML.scan!()}
+    {:ok, EhKsef.XML.scan!(xml)}
   rescue
     error ->
       {:error, EhKsef.Error.new(:validation, "document could not be parsed: #{message(error)}")}

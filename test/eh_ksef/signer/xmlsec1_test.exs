@@ -95,6 +95,22 @@ defmodule EhKsef.Signer.Xmlsec1Test do
       end
     end
 
+    test "Polish letters in the document and in the certificate's issuer", %{xmlsec1: xmlsec1} do
+      if xmlsec1 do
+        name =
+          {:rdnSequence, [[{:AttributeTypeAndValue, {2, 5, 4, 3}, {:utf8String, "Spółka ŁĄKA"}}]]}
+
+        key = X509.PrivateKey.new_ec(:secp256r1)
+        certificate = X509.Certificate.self_signed(key, name)
+        document = ~s(<Faktura Opis="jaźń"><Nazwa>Żółw – 5 €</Nazwa></Faktura>)
+
+        {:ok, signed} = XmlDSig.sign(document, key: key, certificate: certificate)
+        {output, status} = run_xmlsec1(xmlsec1, signed, certificate, "polish")
+
+        assert status == 0, "xmlsec1 rejected a document with Polish letters:\n#{output}"
+      end
+    end
+
     test "a tampered document is rejected", %{xmlsec1: xmlsec1} do
       if xmlsec1 do
         key = X509.PrivateKey.new_ec(:secp256r1)
